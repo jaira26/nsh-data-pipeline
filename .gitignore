@@ -249,7 +249,3 @@ reports/model/sensitivity/
 # Model registry (phase 2): the local backend's versions hold model files; decisions are regenerated
 /registry/
 reports/model/registry_decision.json
-
-# Retraining automation (phase 3): the window is rebuilt from the feed; reports and history come from runs
-/data/retraining/
-reports/retraining/
