@@ -599,6 +599,7 @@ Full list: [docs/decisions.md](docs/decisions.md).
 | Testing framework, bias & documentation | Het Prajapati ([@Het415](https://github.com/Het415)), Hiral Hitesh Rana ([@HiralR2931](https://github.com/HiralR2931)) | `tests/` setup, CI, `bias/`, README, `docs/` |
 | Model bias, mitigation & fairness-aware selection (phase 2) | Het Prajapati ([@Het415](https://github.com/Het415)) | `modeling/{fairness,fairness_metrics,fairness_mitigation,fairness_report}.py`, `model_bias` stage, `bias.json` |
 | Model registry, rollback, CI/CD, Docker & alerts (phase 2) | Hiral Hitesh Rana ([@HiralR2931](https://github.com/HiralR2931)) | `registry/`, `register` stage, `Dockerfile.train`, `.github/workflows/train.yml`, GCP Artifact Registry |
+| Retraining automation & notifications (phase 3) | Kalpan Shah ([@Kalpan1104](https://github.com/Kalpan1104)) | `retraining/`, `.github/workflows/monitor-and-retrain.yml`, `params.yaml → retraining` |
 
 ---
 
@@ -845,6 +846,56 @@ data/training/dataset_card.json   # label rule, features, split dates, rows and 
 Tests: `pytest tests/modeling/test_dataset_contract.py tests/modeling/test_training_sample.py
 tests/modeling/test_features.py tests/modeling/test_split.py tests/modeling/test_build.py
 tests/generate/test_denial_model.py`. Decisions: rows 21–26 in [docs/decisions.md](docs/decisions.md).
+
+## 22. Retraining automation & notifications (phase 3)
+
+Owner: Kalpan Shah. Full details: [docs/retraining.md](docs/retraining.md). Decisions: rows 62–71 in
+[docs/decisions.md](docs/decisions.md).
+
+Daily (and on demand) the **Monitor and retrain** workflow runs monitoring on the newest production-data
+period, and when the monitoring decision says *retrain* and no guard blocks it, retrains on the latest data
+window, runs the same validation gate, bias gate and registry decision as phase 2, and **redeploys only if
+the new model beats production**. Otherwise production is kept. Every outcome is mailed to the team.
+
+```
+newest period → monitoring decision.json → guards → latest data window → train → validation gate → bias gate
+             → registry: better than production?  yes → deploy.yml → "deployed"   no → production kept → "kept"
+```
+
+### How to run
+
+```bash
+python -m nsh_pipeline.retraining.run --period latest            # the loop, once
+python -m nsh_pipeline.retraining.run --period 2025-09 --force   # ignore cooldown / weekly limit / labels
+python -m nsh_pipeline.retraining.run --dry-run                   # decide only
+pytest tests/retraining                                           # offline tests
+```
+
+In GitHub: **Actions → Monitor and retrain → Run workflow** (period, scenario, force, dry run, registry).
+
+### Guards (`params.yaml → retraining`)
+
+| Guard | Default |
+|---|---|
+| Cooldown between retrains | 3 days |
+| Retrains per 7 days | at most 2 |
+| Labelled swipes in the period | at least 500 |
+| Same period + same production model | retrained once |
+
+### Notifications
+
+`triggered` (with the monitoring reasons and data window) · `deferred` (which guard) · `promoted` ·
+`deployed` (the deploy run succeeded) · `kept` (gate blocked or not better) · `failed`.
+
+### Outputs
+
+```
+reports/retraining/<period>/retrain.json   trigger, guard, window, steps, registry decision, deploy, mails
+reports/retraining/latest.json             the newest run (shown in the workflow summary)
+reports/retraining/history.jsonl           what the guards remember (Actions cache in CI)
+MLflow: run retrain-<period> (stage=retraining) + the retrain's training/bias runs, all tagged with
+        trigger_reasons, data_window, retrain_id
+```
 
 ---
 

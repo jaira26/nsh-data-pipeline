@@ -213,3 +213,30 @@ registry:
     location: us-east1             # GCP_REGION overrides
     repository: nsh-models         # GCP_AR_REPOSITORY overrides; generic-format Artifact Registry repo
     package: nsh-denial-model
+
+# Retraining automation and notifications (phase 3, Kalpan). See docs/retraining.md.
+# The daily monitor-and-retrain workflow reads the monitoring decision for the newest feed period
+# (reports/monitoring/<period>/decision.json) and retrains only when it says retrain AND no guard blocks it.
+# Deploy only if better: the retrained model goes through the same validation gate, bias gate and registry
+# decision as phase 2; only a promotion starts the deploy workflow, otherwise production stays.
+retraining:
+  cooldown_days: 3                 # no new retrain within 3 days of the last one (lets new labels arrive)
+  max_runs_per_week: 2             # at most 2 retrains in any 7 days (cost and alert-fatigue cap)
+  min_labels: 500                  # no retrain when the period has fewer labelled swipes than this
+  stream_dir: data/stream          # production data feed: data/stream/<YYYY-MM>/ (Jairaghavendra)
+  monitoring_dir: reports/monitoring   # <period>/decision.json (Raj)
+  window_dir: data/retraining/window   # the latest data window the retrain trains on (phase-2 splits format)
+  out_dir: reports/retraining      # <period>/retrain.json, latest.json
+  history_file: reports/retraining/history.jsonl   # what the guards remember; carried by the Actions cache in CI
+  reports_dir: reports/model       # where the phase-2 stages write validation.json, bias.json
+  monitor_cmd: python -m nsh_pipeline.monitoring.run --period {period} --params {params}
+  pipeline:                        # the phase-2 model pipeline (dvc.yaml), pointed at the window
+    - python -m nsh_pipeline.modeling.train --data-dir {data_dir} --params {params} --n-trials {n_trials}
+    - python -m nsh_pipeline.modeling.evaluate --params {params} --model-dir models/best --data-dir {data_dir} --out-dir {reports_dir}
+    - python -m nsh_pipeline.modeling.fairness --params {params} --data-dir {data_dir} --models-dir models --out-dir {reports_dir}
+    - python -m nsh_pipeline.registry.promote --params {params} --reports-dir {reports_dir} --data-dir {data_dir} --no-alerts
+  deploy_workflow: deploy.yml      # started after a promotion (Hiral); it reads the production pointer
+  deploy_inputs: {}                # workflow_dispatch inputs, if deploy.yml defines any ("{version}" = new version)
+  deploy_wait_minutes: 20          # wait for the deploy run, then send "deployed" or "failed"
+  notify_on_skip: false            # quiet days stay quiet (logged in the workflow summary)
+  log_mlflow: true                 # one MLflow run per retrain (stage=retraining), tagged with reasons + window
