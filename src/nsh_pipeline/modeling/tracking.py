@@ -7,6 +7,7 @@ Tracking URI, in order of precedence:
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -19,6 +20,9 @@ from nsh_pipeline.modeling.dataset import SPLITS, split_path
 DEFAULT_EXPERIMENT = "nsh-denial-model"
 DEFAULT_TRACKING_URI = "sqlite:///mlflow.db"
 REQUIRED_TAGS = ("data_version", "git_sha")
+# Extra tags for every run, as a JSON object in this environment variable. The retraining loop sets it so the
+# training and bias runs of a retrain carry its trigger reasons and data window (docs/retraining.md).
+RUN_TAGS_ENV = "NSH_RUN_TAGS"
 
 _RELEASE_TAG = re.compile(r"/download/([^/]+)/")
 
@@ -72,8 +76,19 @@ def run_tags(card: dict, data_dir, extra: dict | None = None) -> dict:
         "data_scale": str(source.get("scale", "unknown")),
         "injected_issues": str(source.get("injected_issues", 0)),
     }
+    tags.update({key: str(value) for key, value in env_tags().items()})
     tags.update({key: str(value) for key, value in (extra or {}).items()})
     return tags
+
+
+def env_tags(env=None) -> dict:
+    """Tags from NSH_RUN_TAGS (a JSON object); {} when unset or not a JSON object."""
+    raw = (os.environ if env is None else env).get(RUN_TAGS_ENV)
+    try:
+        tags = json.loads(raw) if raw else {}
+    except json.JSONDecodeError:
+        return {}
+    return tags if isinstance(tags, dict) else {}
 
 
 def setup_mlflow(settings: dict | None = None) -> str:
