@@ -230,3 +230,12 @@ finetune_data:
   validation_share: 0.1            # by template, so paraphrases never straddle train and validation
   top_n: [3, 5]
   out_dir: data/finetune
+
+# Monthly data feed for the denial-model loop (final phase, Jairaghavendra). See docs/data_feed.md.
+data_feed:
+  out_dir: data/stream             # one folder per month: data/stream/<YYYY-MM>/
+  label_delay_days: 30             # a swipe's outcome (label) arrives this many days after the swipe
+  latest_window:                   # build_latest_window(through): training set as known at a month end
+    validation_days: 30            # validation = the 30 days before the test window
+    test_days: 30                  # test = the last 30 labelled days
+    train_months: null             # null = all earlier history; N = only the N months before validation
