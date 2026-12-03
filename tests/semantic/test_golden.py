@@ -1,4 +1,5 @@
 import json
+import re
 from collections import Counter
 
 import pytest
@@ -87,3 +88,51 @@ def test_output_is_json_lines_with_lf(questions_path):
 
 def test_normalize_sql():
     assert normalize_sql("SELECT  1\n FROM x;") == normalize_sql("select 1 from x")
+
+
+# --- the full golden set (final phase: ~200 questions, 6 domains x 3 difficulties) ---------------------------
+
+CORE_DOMAINS = ("cards", "eligibility", "claims", "support", "billing", "reserves")
+
+
+def test_golden_set_covers_every_domain_and_difficulty():
+    questions = load_source("evals/golden_source.yaml")
+    assert len(questions) >= 190
+    counts = Counter((q["domain"], q["difficulty"]) for q in questions)
+    for domain in CORE_DOMAINS:
+        for difficulty in DIFFICULTIES:
+            assert counts[(domain, difficulty)] >= 10, (domain, difficulty)
+
+
+def test_every_stratum_has_test_and_validation_questions():
+    questions = load_source("evals/golden_source.yaml")
+    splits = assign_splits(questions)
+    for domain in CORE_DOMAINS:
+        for difficulty in DIFFICULTIES:
+            ids = [q["id"] for q in questions if (q["domain"], q["difficulty"]) == (domain, difficulty)]
+            assert {"dev", "validation", "test"} <= {splits[i] for i in ids}, (domain, difficulty)
+
+
+def test_mlr_report_is_a_golden_question():
+    questions = load_source("evals/golden_source.yaml")
+    mlr = [q for q in questions if "MLR report" in q["question"]]
+    assert len(mlr) == 1
+    metrics = set(mlr[0]["golden_plan"]["metrics"])
+    assert {"medical_loss_ratio", "overall_claims_pmpm", "overall_premium_pmpm"} <= metrics
+
+
+def test_golden_sql_never_touches_phi_columns(layer):
+    phi = {c.name for v in layer.views() for c in layer.columns(v) if c.phi}
+    for q in load_source("evals/golden_source.yaml"):
+        used = set(re.findall(r"[a-z_]+", q["golden_sql"].lower()))
+        assert not used & phi, q["id"]
+
+
+def test_template_ids_name_real_templates(layer, warehouse_path):
+    from nsh_pipeline.semantic.finetune_data import all_templates
+
+    known = {t.template_id for t in all_templates(layer, connect(warehouse_path))}
+    for q in load_source("evals/golden_source.yaml"):
+        tid = q.get("template_id")
+        if tid and not tid.startswith("in_month|"):  # in_month ids depend on the months in the data
+            assert tid in known, (q["id"], tid)

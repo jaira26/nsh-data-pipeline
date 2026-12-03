@@ -42,10 +42,15 @@ the `template_id`, the normalised SQL, the question text, or the same views with
 of one template always go to the same split (train / validation, 90/10 by a hash of the template id), so
 validation measures new questions, not new wordings.
 
-## Current size (small `data-v1.1`, 6 months)
+## Current size (198 golden questions, 39 of them test)
 
-2,954 pairs from 1,364 templates: 2,680 train, 274 validation. With the 36-month history the month templates
-grow and the set reaches the 3,000–5,000 target (capped at 5,000).
+| Data | Pairs | Train | Validation | Templates | Dropped for test leakage |
+|---|---|---|---|---|---|
+| small `data-v1.1` (6 months) | 2,922 | 2,643 | 279 | 1,356 | 29 |
+| small `data-v2.0` (36 months) | 5,000 (cap) | 4,514 | 486 | 2,408 | 22 |
+
+On v1.1 the set is just under the 3,000 target because the 39 test questions block their templates; with the
+36-month history (`data-v2.0`) the month templates grow and the set reaches the 5,000 cap.
 
 Tests (`tests/semantic/test_finetune_data.py`): records follow the interface; every SQL runs and returns rows;
 no test template, SQL or question text appears; templates never straddle splits; ids unique; no PHI column in

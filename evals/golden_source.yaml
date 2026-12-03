@@ -171,3 +171,2654 @@ questions:
       SELECT ticket_type, AVG(days_to_close) AS avg_days_to_close_ticket
       FROM tickets_view_qs GROUP BY ticket_type ORDER BY ticket_type
     tolerance: {abs: 0.01, rel: 0, order_matters: false}
+
+  - id: q011
+    question: What is the total dollar amount of all card swipes?
+    domain: cards
+    difficulty: easy
+    template_id: overall|swipes_view|swipe_amount_usd
+    golden_plan:
+      views: [swipes_view]
+      metrics: [swipe_amount_usd]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT SUM(amount_usd) AS swipe_amount_usd FROM swipes_view
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q012
+    question: How much was paid out on swipes overall?
+    domain: cards
+    difficulty: easy
+    template_id: overall|swipes_view|paid_amount_usd
+    golden_plan:
+      views: [swipes_view]
+      metrics: [paid_amount_usd]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT SUM(paid_usd) AS paid_amount_usd FROM swipes_view
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q013
+    question: What is the total amount denied across all swipes?
+    domain: cards
+    difficulty: easy
+    template_id: overall|swipes_view|denied_amount_usd
+    golden_plan:
+      views: [swipes_view]
+      metrics: [denied_amount_usd]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT SUM(denied_usd) AS denied_amount_usd FROM swipes_view
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q014
+    question: What is the average swipe amount?
+    domain: cards
+    difficulty: easy
+    template_id: overall|swipes_view|avg_swipe_amount_usd
+    golden_plan:
+      views: [swipes_view]
+      metrics: [avg_swipe_amount_usd]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT AVG(amount_usd) AS avg_swipe_amount_usd FROM swipes_view
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q015
+    question: What is the overall swipe denial rate?
+    domain: cards
+    difficulty: easy
+    template_id: overall|swipes_view|denial_rate
+    golden_plan:
+      views: [swipes_view]
+      metrics: [denial_rate]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT AVG(CASE WHEN status = 'Denied' THEN 1.0 ELSE 0.0 END) AS denial_rate FROM swipes_view
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q016
+    question: What share of swipes needed substantiation?
+    domain: cards
+    difficulty: easy
+    template_id: overall|swipes_view|substantiation_rate
+    golden_plan:
+      views: [swipes_view]
+      metrics: [substantiation_rate]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT AVG(CASE WHEN needs_substantiation THEN 1.0 ELSE 0.0 END) AS substantiation_rate FROM swipes_view
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q017
+    question: How many swipes were denied?
+    domain: cards
+    difficulty: easy
+    template_id: filtered|swipes_view|swipe_count|status=Denied
+    golden_plan:
+      views: [swipes_view]
+      metrics: [swipe_count]
+      dimensions: []
+      filters: [status = 'Denied']
+      time_range: null
+    golden_sql: SELECT COUNT(*) AS swipe_count FROM swipes_view WHERE status = 'Denied'
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q018
+    question: How many dental swipes were there?
+    domain: cards
+    difficulty: easy
+    template_id: filtered|swipes_view|swipe_count|service_category=Dental
+    golden_plan:
+      views: [swipes_view]
+      metrics: [swipe_count]
+      dimensions: []
+      filters: [service_category = 'Dental']
+      time_range: null
+    golden_sql: SELECT COUNT(*) AS swipe_count FROM swipes_view WHERE service_category = 'Dental'
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q019
+    question: How many swipes happened in March 2025?
+    domain: cards
+    difficulty: easy
+    template_id: in_month|swipes_view|swipe_count|2025-03
+    golden_plan:
+      views: [swipes_view]
+      metrics: [swipe_count]
+      dimensions: []
+      filters: []
+      time_range: {column: service_date, start: '2025-03-01', end: '2025-03-31'}
+    golden_sql: SELECT COUNT(*) AS swipe_count FROM swipes_view WHERE service_date >= DATE '2025-03-01' AND service_date
+      < DATE '2025-04-01'
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q020
+    question: How many swipes are still pended?
+    domain: cards
+    difficulty: easy
+    template_id: filtered|swipes_view|swipe_count|status=Pended
+    golden_plan:
+      views: [swipes_view]
+      metrics: [swipe_count]
+      dimensions: []
+      filters: [status = 'Pended']
+      time_range: null
+    golden_sql: SELECT COUNT(*) AS swipe_count FROM swipes_view WHERE status = 'Pended'
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q021
+    question: How many swipes were there each month?
+    domain: cards
+    difficulty: medium
+    template_id: by_month|swipes_view|swipe_count
+    golden_plan:
+      views: [swipes_view]
+      metrics: [swipe_count]
+      dimensions: [month]
+      filters: []
+      time_range: null
+      order_by: [month]
+    golden_sql: SELECT CAST(date_trunc('month', service_date) AS DATE) AS month, COUNT(*) AS swipe_count FROM swipes_view
+      GROUP BY 1 ORDER BY 1
+    tolerance: {abs: 0, rel: 0, order_matters: true}
+  - id: q022
+    question: What is the total swipe amount by service category?
+    domain: cards
+    difficulty: medium
+    template_id: by_dim|swipes_view|swipe_amount_usd|service_category
+    golden_plan:
+      views: [swipes_view]
+      metrics: [swipe_amount_usd]
+      dimensions: [service_category]
+      filters: []
+      time_range: null
+    golden_sql: SELECT service_category, SUM(amount_usd) AS swipe_amount_usd FROM swipes_view GROUP BY service_category
+      ORDER BY service_category
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q023
+    question: How many swipes are in each status?
+    domain: cards
+    difficulty: medium
+    template_id: by_dim|swipes_view|swipe_count|status
+    golden_plan:
+      views: [swipes_view]
+      metrics: [swipe_count]
+      dimensions: [status]
+      filters: []
+      time_range: null
+    golden_sql: SELECT status, COUNT(*) AS swipe_count FROM swipes_view GROUP BY status ORDER BY status
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q024
+    question: What is the denial rate for card versus manual swipes?
+    domain: cards
+    difficulty: medium
+    template_id: by_dim|swipes_view|denial_rate|is_debit_card
+    golden_plan:
+      views: [swipes_view]
+      metrics: [denial_rate]
+      dimensions: [is_debit_card]
+      filters: []
+      time_range: null
+    golden_sql: SELECT is_debit_card, AVG(CASE WHEN status = 'Denied' THEN 1.0 ELSE 0.0 END) AS denial_rate FROM swipes_view
+      GROUP BY is_debit_card ORDER BY is_debit_card
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q025
+    question: What was the swipe denial rate in each month?
+    domain: cards
+    difficulty: medium
+    template_id: by_month|swipes_view|denial_rate
+    golden_plan:
+      views: [swipes_view]
+      metrics: [denial_rate]
+      dimensions: [month]
+      filters: []
+      time_range: null
+      order_by: [month]
+    golden_sql: SELECT CAST(date_trunc('month', service_date) AS DATE) AS month, AVG(CASE WHEN status = 'Denied' THEN 1.0
+      ELSE 0.0 END) AS denial_rate FROM swipes_view GROUP BY 1 ORDER BY 1
+    tolerance: {abs: 0.0001, rel: 0, order_matters: true}
+  - id: q026
+    question: Which 3 service categories have the highest average swipe amount?
+    domain: cards
+    difficulty: medium
+    template_id: top_n|swipes_view|avg_swipe_amount_usd|service_category|3
+    golden_plan:
+      views: [swipes_view]
+      metrics: [avg_swipe_amount_usd]
+      dimensions: [service_category]
+      filters: []
+      time_range: null
+      order_by: [avg_swipe_amount_usd desc]
+      limit: 3
+    golden_sql: SELECT service_category, AVG(amount_usd) AS avg_swipe_amount_usd FROM swipes_view GROUP BY service_category
+      ORDER BY avg_swipe_amount_usd DESC NULLS LAST, service_category LIMIT 3
+    tolerance: {abs: 0.01, rel: 0, order_matters: true}
+  - id: q027
+    question: What is the substantiation rate by service category?
+    domain: cards
+    difficulty: medium
+    template_id: by_dim|swipes_view|substantiation_rate|service_category
+    golden_plan:
+      views: [swipes_view]
+      metrics: [substantiation_rate]
+      dimensions: [service_category]
+      filters: []
+      time_range: null
+    golden_sql: SELECT service_category, AVG(CASE WHEN needs_substantiation THEN 1.0 ELSE 0.0 END) AS substantiation_rate
+      FROM swipes_view GROUP BY service_category ORDER BY service_category
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q028
+    question: How many denied swipes were there in the second quarter of 2025?
+    domain: cards
+    difficulty: medium
+    template_id: null
+    golden_plan:
+      views: [swipes_view]
+      metrics: [swipe_count]
+      dimensions: []
+      filters: [status = 'Denied']
+      time_range: {column: service_date, start: '2025-04-01', end: '2025-06-30'}
+    golden_sql: SELECT COUNT(*) AS swipe_count FROM swipes_view WHERE status = 'Denied' AND service_date >= DATE '2025-04-01'
+      AND service_date < DATE '2025-07-01'
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q029
+    question: What was the average swipe amount for vision swipes in the first quarter of 2025?
+    domain: cards
+    difficulty: medium
+    template_id: null
+    golden_plan:
+      views: [swipes_view]
+      metrics: [avg_swipe_amount_usd]
+      dimensions: []
+      filters: [service_category = 'Vision']
+      time_range: {column: service_date, start: '2025-01-01', end: '2025-03-31'}
+    golden_sql: SELECT AVG(amount_usd) AS avg_swipe_amount_usd FROM swipes_view WHERE service_category = 'Vision' AND service_date
+      >= DATE '2025-01-01' AND service_date < DATE '2025-04-01'
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q030
+    question: What was the monthly substantiation rate across all clients, month by month?
+    domain: cards
+    difficulty: medium
+    template_id: null
+    golden_plan:
+      views: [substantiation_rate]
+      metrics: [monthly_substantiation_rate]
+      dimensions: [service_month]
+      filters: []
+      time_range: null
+      order_by: [service_month]
+    golden_sql: SELECT service_month, SUM(swipes_needing_substantiation) * 1.0 / NULLIF(SUM(swipes), 0) AS monthly_substantiation_rate
+      FROM substantiation_rate GROUP BY service_month ORDER BY service_month
+    tolerance: {abs: 0.0001, rel: 0, order_matters: true}
+  - id: q031
+    question: Which 5 clients had the most denied swipe dollars?
+    domain: cards
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [swipes_view, clients_view]
+      metrics: [denied_amount_usd]
+      dimensions: [clients_view.client_name]
+      filters: []
+      time_range: null
+      order_by: [denied_amount_usd desc]
+      limit: 5
+    golden_sql: SELECT c.client_name, SUM(s.denied_usd) AS denied_amount_usd FROM swipes_view s JOIN clients_view c ON
+      s.client_id = c.client_id GROUP BY c.client_name ORDER BY denied_amount_usd DESC, c.client_name LIMIT 5
+    tolerance: {abs: 0.01, rel: 0, order_matters: true}
+  - id: q032
+    question: What is the swipe denial rate by client group size?
+    domain: cards
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [swipes_view, clients_view]
+      metrics: [denial_rate]
+      dimensions: [clients_view.group_size_bucket]
+      filters: []
+      time_range: null
+    golden_sql: SELECT c.group_size_bucket, AVG(CASE WHEN s.status = 'Denied' THEN 1.0 ELSE 0.0 END) AS denial_rate FROM
+      swipes_view s JOIN clients_view c ON s.client_id = c.client_id GROUP BY c.group_size_bucket ORDER BY c.group_size_bucket
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q033
+    question: For each service category, what share of swipe dollars was denied?
+    domain: cards
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [swipes_view]
+      metrics: [denied_share]
+      dimensions: [service_category]
+      filters: []
+      time_range: null
+    golden_sql: SELECT service_category, SUM(denied_usd) / NULLIF(SUM(amount_usd), 0) AS denied_share FROM swipes_view
+      GROUP BY service_category ORDER BY service_category
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q034
+    question: Which month had the highest swipe denial rate, and what was it?
+    domain: cards
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [swipes_view]
+      metrics: [denial_rate]
+      dimensions: [service_month]
+      filters: []
+      time_range: null
+      order_by: [denial_rate desc]
+      limit: 1
+    golden_sql: SELECT service_month, AVG(CASE WHEN status = 'Denied' THEN 1.0 ELSE 0.0 END) AS denial_rate FROM swipes_view
+      GROUP BY service_month ORDER BY denial_rate DESC, service_month LIMIT 1
+    tolerance: {abs: 0.0001, rel: 0, order_matters: true}
+  - id: q035
+    question: How did the swipe denial rate change from the first quarter to the second quarter of 2025?
+    domain: cards
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [swipes_view]
+      metrics: [denial_rate]
+      dimensions: [quarter]
+      filters: []
+      time_range: {column: service_date, start: '2025-01-01', end: '2025-06-30'}
+      order_by: [quarter]
+    golden_sql: SELECT CASE WHEN service_date < DATE '2025-04-01' THEN 'Q1' ELSE 'Q2' END AS quarter, AVG(CASE WHEN status
+      = 'Denied' THEN 1.0 ELSE 0.0 END) AS denial_rate FROM swipes_view WHERE service_date >= DATE '2025-01-01' AND service_date
+      < DATE '2025-07-01' GROUP BY quarter ORDER BY quarter
+    tolerance: {abs: 0.0001, rel: 0, order_matters: true}
+  - id: q036
+    question: Which 3 states have the highest substantiation rate on card swipes?
+    domain: cards
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [swipes_view, clients_view]
+      metrics: [substantiation_rate]
+      dimensions: [clients_view.state]
+      filters: [is_debit_card]
+      time_range: null
+      order_by: [substantiation_rate desc]
+      limit: 3
+    golden_sql: SELECT c.state, AVG(CASE WHEN s.needs_substantiation THEN 1.0 ELSE 0.0 END) AS substantiation_rate FROM
+      swipes_view s JOIN clients_view c ON s.client_id = c.client_id WHERE s.is_debit_card GROUP BY c.state ORDER BY substantiation_rate
+      DESC, c.state LIMIT 3
+    tolerance: {abs: 0.0001, rel: 0, order_matters: true}
+  - id: q037
+    question: What share of swipes needing substantiation have a support ticket attached?
+    domain: cards
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [swipes_view]
+      metrics: [ticket_share]
+      dimensions: []
+      filters: [needs_substantiation]
+      time_range: null
+    golden_sql: SELECT AVG(CASE WHEN has_ticket THEN 1.0 ELSE 0.0 END) AS ticket_share FROM swipes_view WHERE needs_substantiation
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q038
+    question: For each client type, what is the swipe denial rate and the average swipe amount?
+    domain: cards
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [swipes_view, clients_view]
+      metrics: [denial_rate, avg_swipe_amount_usd]
+      dimensions: [clients_view.client_type]
+      filters: []
+      time_range: null
+    golden_sql: SELECT c.client_type, AVG(CASE WHEN s.status = 'Denied' THEN 1.0 ELSE 0.0 END) AS denial_rate, AVG(s.amount_usd)
+      AS avg_swipe_amount_usd FROM swipes_view s JOIN clients_view c ON s.client_id = c.client_id GROUP BY c.client_type
+      ORDER BY c.client_type
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q039
+    question: How many clients had a monthly swipe denial rate above 20% in any month?
+    domain: cards
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [substantiation_rate]
+      metrics: [client_count]
+      dimensions: []
+      filters: [denial_rate > 0.2]
+      time_range: null
+    golden_sql: SELECT COUNT(DISTINCT client_id) AS client_count FROM substantiation_rate WHERE denial_rate > 0.2
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q040
+    question: What is the month-over-month change in swipe count?
+    domain: cards
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [swipes_view]
+      metrics: [swipe_count, change]
+      dimensions: [service_month]
+      filters: []
+      time_range: null
+      order_by: [service_month]
+    golden_sql: SELECT service_month, COUNT(*) AS swipe_count, COUNT(*) - LAG(COUNT(*)) OVER (ORDER BY service_month) AS
+      change FROM swipes_view GROUP BY service_month ORDER BY service_month
+    tolerance: {abs: 0, rel: 0, order_matters: true}
+  - id: q041
+    question: How many clients are there in total?
+    domain: eligibility
+    difficulty: easy
+    template_id: overall|clients_view|client_count
+    golden_plan:
+      views: [clients_view]
+      metrics: [client_count]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT COUNT(*) AS client_count FROM clients_view
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q042
+    question: How many employees do our clients have in total?
+    domain: eligibility
+    difficulty: easy
+    template_id: overall|clients_view|total_employees
+    golden_plan:
+      views: [clients_view]
+      metrics: [total_employees]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT SUM(group_size) AS total_employees FROM clients_view
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q043
+    question: What is the average client group size?
+    domain: eligibility
+    difficulty: easy
+    template_id: overall|clients_view|avg_group_size
+    golden_plan:
+      views: [clients_view]
+      metrics: [avg_group_size]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT AVG(group_size) AS avg_group_size FROM clients_view
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q044
+    question: How many members are there?
+    domain: eligibility
+    difficulty: easy
+    template_id: overall|members_view|member_count
+    golden_plan:
+      views: [members_view]
+      metrics: [member_count]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT COUNT(*) AS member_count FROM members_view
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q045
+    question: How many members are enrolled?
+    domain: eligibility
+    difficulty: easy
+    template_id: overall|members_view|enrolled_member_count
+    golden_plan:
+      views: [members_view]
+      metrics: [enrolled_member_count]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT COUNT(*) FILTER (WHERE employee_status IN ('Enrolled', 'COBRA Enrolled')) AS enrolled_member_count
+      FROM members_view
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q046
+    question: How many members are on COBRA?
+    domain: eligibility
+    difficulty: easy
+    template_id: overall|members_view|cobra_member_count
+    golden_plan:
+      views: [members_view]
+      metrics: [cobra_member_count]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT COUNT(*) FILTER (WHERE employee_status = 'COBRA Enrolled') AS cobra_member_count FROM members_view
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q047
+    question: How many VIP members do we have?
+    domain: eligibility
+    difficulty: easy
+    template_id: overall|members_view|vip_member_count
+    golden_plan:
+      views: [members_view]
+      metrics: [vip_member_count]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT COUNT(*) FILTER (WHERE is_vip) AS vip_member_count FROM members_view
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q048
+    question: How many benefit enrollments are there?
+    domain: eligibility
+    difficulty: easy
+    template_id: overall|member_benefits_view|enrollment_count
+    golden_plan:
+      views: [member_benefits_view]
+      metrics: [enrollment_count]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT COUNT(*) AS enrollment_count FROM member_benefits_view
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q049
+    question: What is the average monthly premium per enrollment?
+    domain: eligibility
+    difficulty: easy
+    template_id: overall|member_benefits_view|avg_monthly_premium_usd
+    golden_plan:
+      views: [member_benefits_view]
+      metrics: [avg_monthly_premium_usd]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT AVG(premium_usd) AS avg_monthly_premium_usd FROM member_benefits_view
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q050
+    question: How many clients are terminated?
+    domain: eligibility
+    difficulty: easy
+    template_id: filtered|clients_view|client_count|client_status=Terminated
+    golden_plan:
+      views: [clients_view]
+      metrics: [client_count]
+      dimensions: []
+      filters: [client_status = 'Terminated']
+      time_range: null
+    golden_sql: SELECT COUNT(*) AS client_count FROM clients_view WHERE client_status = 'Terminated'
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q051
+    question: How many clients are there in each state?
+    domain: eligibility
+    difficulty: medium
+    template_id: by_dim|clients_view|client_count|state
+    golden_plan:
+      views: [clients_view]
+      metrics: [client_count]
+      dimensions: [state]
+      filters: []
+      time_range: null
+    golden_sql: SELECT state, COUNT(*) AS client_count FROM clients_view GROUP BY state ORDER BY state
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q052
+    question: How many clients fall in each group size bucket?
+    domain: eligibility
+    difficulty: medium
+    template_id: by_dim|clients_view|client_count|group_size_bucket
+    golden_plan:
+      views: [clients_view]
+      metrics: [client_count]
+      dimensions: [group_size_bucket]
+      filters: []
+      time_range: null
+    golden_sql: SELECT group_size_bucket, COUNT(*) AS client_count FROM clients_view GROUP BY group_size_bucket ORDER BY
+      group_size_bucket
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q053
+    question: How many clients are in each status?
+    domain: eligibility
+    difficulty: medium
+    template_id: by_dim|clients_view|client_count|client_status
+    golden_plan:
+      views: [clients_view]
+      metrics: [client_count]
+      dimensions: [client_status]
+      filters: []
+      time_range: null
+    golden_sql: SELECT client_status, COUNT(*) AS client_count FROM clients_view GROUP BY client_status ORDER BY client_status
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q054
+    question: How many members are in each age band?
+    domain: eligibility
+    difficulty: medium
+    template_id: by_dim|members_view|member_count|age_band
+    golden_plan:
+      views: [members_view]
+      metrics: [member_count]
+      dimensions: [age_band]
+      filters: []
+      time_range: null
+    golden_sql: SELECT age_band, COUNT(*) AS member_count FROM members_view GROUP BY age_band ORDER BY age_band
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q055
+    question: How many members are in each employee status?
+    domain: eligibility
+    difficulty: medium
+    template_id: by_dim|members_view|member_count|employee_status
+    golden_plan:
+      views: [members_view]
+      metrics: [member_count]
+      dimensions: [employee_status]
+      filters: []
+      time_range: null
+    golden_sql: SELECT employee_status, COUNT(*) AS member_count FROM members_view GROUP BY employee_status ORDER BY employee_status
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q056
+    question: What is the total monthly premium by carrier?
+    domain: eligibility
+    difficulty: medium
+    template_id: by_dim|member_benefits_view|total_monthly_premium_usd|carrier
+    golden_plan:
+      views: [member_benefits_view]
+      metrics: [total_monthly_premium_usd]
+      dimensions: [carrier]
+      filters: []
+      time_range: null
+    golden_sql: SELECT carrier, SUM(premium_usd) AS total_monthly_premium_usd FROM member_benefits_view GROUP BY carrier
+      ORDER BY carrier
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q057
+    question: Which 3 states have the most employees across their clients?
+    domain: eligibility
+    difficulty: medium
+    template_id: top_n|clients_view|total_employees|state|3
+    golden_plan:
+      views: [clients_view]
+      metrics: [total_employees]
+      dimensions: [state]
+      filters: []
+      time_range: null
+      order_by: [total_employees desc]
+      limit: 3
+    golden_sql: SELECT state, SUM(group_size) AS total_employees FROM clients_view GROUP BY state ORDER BY total_employees
+      DESC NULLS LAST, state LIMIT 3
+    tolerance: {abs: 0, rel: 0, order_matters: true}
+  - id: q058
+    question: How many enrollments are there for each coverage tier?
+    domain: eligibility
+    difficulty: medium
+    template_id: by_dim|member_benefits_view|enrollment_count|coverage_tier
+    golden_plan:
+      views: [member_benefits_view]
+      metrics: [enrollment_count]
+      dimensions: [coverage_tier]
+      filters: []
+      time_range: null
+    golden_sql: SELECT coverage_tier, COUNT(*) AS enrollment_count FROM member_benefits_view GROUP BY coverage_tier ORDER
+      BY coverage_tier
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q059
+    question: How many active clients are in California?
+    domain: eligibility
+    difficulty: medium
+    template_id: null
+    golden_plan:
+      views: [clients_view]
+      metrics: [active_client_count]
+      dimensions: []
+      filters: [client_status = 'Active', state = 'CA']
+      time_range: null
+    golden_sql: SELECT COUNT(*) AS active_client_count FROM clients_view WHERE client_status = 'Active' AND state = 'CA'
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q060
+    question: What is the average monthly premium for family coverage enrollments?
+    domain: eligibility
+    difficulty: medium
+    template_id: null
+    golden_plan:
+      views: [member_benefits_view]
+      metrics: [avg_monthly_premium_usd]
+      dimensions: []
+      filters: [coverage_tier = 'EF']
+      time_range: null
+    golden_sql: SELECT AVG(premium_usd) AS avg_monthly_premium_usd FROM member_benefits_view WHERE coverage_tier = 'EF'
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q061
+    question: Which 5 clients have the most enrolled members?
+    domain: eligibility
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [members_view, clients_view]
+      metrics: [enrolled_member_count]
+      dimensions: [clients_view.client_name]
+      filters: []
+      time_range: null
+      order_by: [enrolled_member_count desc]
+      limit: 5
+    golden_sql: SELECT c.client_name, COUNT(*) FILTER (WHERE m.employee_status IN ('Enrolled', 'COBRA Enrolled')) AS enrolled_member_count
+      FROM members_view m JOIN clients_view c ON m.client_id = c.client_id GROUP BY c.client_name ORDER BY enrolled_member_count
+      DESC, c.client_name LIMIT 5
+    tolerance: {abs: 0, rel: 0, order_matters: true}
+  - id: q062
+    question: What share of members are enrolled in each state?
+    domain: eligibility
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [members_view, clients_view]
+      metrics: [enrolled_share]
+      dimensions: [clients_view.state]
+      filters: []
+      time_range: null
+    golden_sql: SELECT c.state, AVG(CASE WHEN m.employee_status IN ('Enrolled', 'COBRA Enrolled') THEN 1.0 ELSE 0.0 END)
+      AS enrolled_share FROM members_view m JOIN clients_view c ON m.client_id = c.client_id GROUP BY c.state ORDER BY
+      c.state
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q063
+    question: What is the COBRA share of members by client group size?
+    domain: eligibility
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [members_view, clients_view]
+      metrics: [cobra_share]
+      dimensions: [clients_view.group_size_bucket]
+      filters: []
+      time_range: null
+    golden_sql: SELECT c.group_size_bucket, AVG(CASE WHEN m.employee_status = 'COBRA Enrolled' THEN 1.0 ELSE 0.0 END) AS
+      cobra_share FROM members_view m JOIN clients_view c ON m.client_id = c.client_id GROUP BY c.group_size_bucket ORDER
+      BY c.group_size_bucket
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q064
+    question: Which carrier has the highest average monthly premium for employee-only coverage?
+    domain: eligibility
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [member_benefits_view]
+      metrics: [avg_monthly_premium_usd]
+      dimensions: [carrier]
+      filters: [coverage_tier = 'EE']
+      time_range: null
+      order_by: [avg_monthly_premium_usd desc]
+      limit: 1
+    golden_sql: SELECT carrier, AVG(premium_usd) AS avg_monthly_premium_usd FROM member_benefits_view WHERE coverage_tier
+      = 'EE' GROUP BY carrier ORDER BY avg_monthly_premium_usd DESC, carrier LIMIT 1
+    tolerance: {abs: 0.01, rel: 0, order_matters: true}
+  - id: q065
+    question: What is the total monthly premium per state?
+    domain: eligibility
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [member_benefits_view, clients_view]
+      metrics: [total_monthly_premium_usd]
+      dimensions: [clients_view.state]
+      filters: []
+      time_range: null
+    golden_sql: SELECT c.state, SUM(b.premium_usd) AS total_monthly_premium_usd FROM member_benefits_view b JOIN clients_view
+      c ON b.client_id = c.client_id GROUP BY c.state ORDER BY c.state
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q066
+    question: For each coverage tier, what share of enrollments is with each carrier?
+    domain: eligibility
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [member_benefits_view]
+      metrics: [carrier_share]
+      dimensions: [coverage_tier, carrier]
+      filters: []
+      time_range: null
+    golden_sql: SELECT coverage_tier, carrier, COUNT(*) * 1.0 / SUM(COUNT(*)) OVER (PARTITION BY coverage_tier) AS carrier_share
+      FROM member_benefits_view GROUP BY coverage_tier, carrier ORDER BY coverage_tier, carrier
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q067
+    question: How many members does each client have per employee reported in its group size?
+    domain: eligibility
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [members_view, clients_view]
+      metrics: [members_per_employee]
+      dimensions: [clients_view.client_name]
+      filters: []
+      time_range: null
+    golden_sql: SELECT c.client_name, COUNT(m.client_id) * 1.0 / NULLIF(MAX(c.group_size), 0) AS members_per_employee FROM
+      clients_view c LEFT JOIN members_view m ON m.client_id = c.client_id GROUP BY c.client_name ORDER BY c.client_name
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q068
+    question: Which 3 states have the highest share of VIP members?
+    domain: eligibility
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [members_view, clients_view]
+      metrics: [vip_share]
+      dimensions: [clients_view.state]
+      filters: []
+      time_range: null
+      order_by: [vip_share desc]
+      limit: 3
+    golden_sql: SELECT c.state, AVG(CASE WHEN m.is_vip THEN 1.0 ELSE 0.0 END) AS vip_share FROM members_view m JOIN clients_view
+      c ON m.client_id = c.client_id GROUP BY c.state ORDER BY vip_share DESC, c.state LIMIT 3
+    tolerance: {abs: 0.0001, rel: 0, order_matters: true}
+  - id: q069
+    question: How many active clients have no enrolled members?
+    domain: eligibility
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [clients_view, members_view]
+      metrics: [client_count]
+      dimensions: []
+      filters: [client_status = 'Active']
+      time_range: null
+    golden_sql: SELECT COUNT(*) AS client_count FROM clients_view c WHERE c.client_status = 'Active' AND NOT EXISTS (SELECT
+      1 FROM members_view m WHERE m.client_id = c.client_id AND m.employee_status IN ('Enrolled', 'COBRA Enrolled'))
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q070
+    question: What is the age band mix of enrolled members, as a share of all enrolled members?
+    domain: eligibility
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [members_view]
+      metrics: [enrolled_share]
+      dimensions: [age_band]
+      filters: ['employee_status IN (''Enrolled'', ''COBRA Enrolled'')']
+      time_range: null
+    golden_sql: SELECT age_band, COUNT(*) * 1.0 / SUM(COUNT(*)) OVER () AS enrolled_share FROM members_view WHERE employee_status
+      IN ('Enrolled', 'COBRA Enrolled') GROUP BY age_band ORDER BY age_band
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q071
+    question: What is the average group size of active clients by client type?
+    domain: eligibility
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [clients_view]
+      metrics: [avg_group_size]
+      dimensions: [client_type]
+      filters: [client_status = 'Active']
+      time_range: null
+    golden_sql: SELECT client_type, AVG(group_size) AS avg_group_size FROM clients_view WHERE client_status = 'Active'
+      GROUP BY client_type ORDER BY client_type
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q072
+    question: How many manual claims are there?
+    domain: claims
+    difficulty: easy
+    template_id: overall|claims_view|claim_count
+    golden_plan:
+      views: [claims_view]
+      metrics: [claim_count]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT COUNT(*) AS claim_count FROM claims_view
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q073
+    question: How many claims are open?
+    domain: claims
+    difficulty: easy
+    template_id: overall|claims_view|open_claim_count
+    golden_plan:
+      views: [claims_view]
+      metrics: [open_claim_count]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT COUNT(*) FILTER (WHERE is_open) AS open_claim_count FROM claims_view
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q074
+    question: What is the total requested amount on claims?
+    domain: claims
+    difficulty: easy
+    template_id: overall|claims_view|requested_amount_usd
+    golden_plan:
+      views: [claims_view]
+      metrics: [requested_amount_usd]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT SUM(requested_usd) AS requested_amount_usd FROM claims_view
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q075
+    question: What is the total approved amount on claims?
+    domain: claims
+    difficulty: easy
+    template_id: overall|claims_view|approved_amount_usd
+    golden_plan:
+      views: [claims_view]
+      metrics: [approved_amount_usd]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT SUM(approved_usd) AS approved_amount_usd FROM claims_view
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q076
+    question: On average, how many days does it take to close a claim?
+    domain: claims
+    difficulty: easy
+    template_id: overall|claims_view|avg_days_to_close
+    golden_plan:
+      views: [claims_view]
+      metrics: [avg_days_to_close]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT AVG(days_to_close) AS avg_days_to_close FROM claims_view
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q077
+    question: What share of claims were denied?
+    domain: claims
+    difficulty: easy
+    template_id: overall|claims_view|claim_denial_rate
+    golden_plan:
+      views: [claims_view]
+      metrics: [claim_denial_rate]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT AVG(CASE WHEN status = 'Denied' THEN 1.0 ELSE 0.0 END) AS claim_denial_rate FROM claims_view
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q078
+    question: How many open claims are there in the aging report?
+    domain: claims
+    difficulty: easy
+    template_id: overall|claims_aging|aged_open_claims
+    golden_plan:
+      views: [claims_aging]
+      metrics: [aged_open_claims]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT SUM(open_claims) AS aged_open_claims FROM claims_aging
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q079
+    question: What is the requested amount on open claims in the aging report?
+    domain: claims
+    difficulty: easy
+    template_id: overall|claims_aging|aged_requested_usd
+    golden_plan:
+      views: [claims_aging]
+      metrics: [aged_requested_usd]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT SUM(requested_usd) AS aged_requested_usd FROM claims_aging
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q080
+    question: How many claims were flagged as potential duplicates?
+    domain: claims
+    difficulty: easy
+    template_id: filtered|claims_view|claim_count|escalation=Potential Duplicate
+    golden_plan:
+      views: [claims_view]
+      metrics: [claim_count]
+      dimensions: []
+      filters: [escalation = 'Potential Duplicate']
+      time_range: null
+    golden_sql: SELECT COUNT(*) AS claim_count FROM claims_view WHERE escalation = 'Potential Duplicate'
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q081
+    question: How many high priority claims are there?
+    domain: claims
+    difficulty: easy
+    template_id: filtered|claims_view|claim_count|priority=High
+    golden_plan:
+      views: [claims_view]
+      metrics: [claim_count]
+      dimensions: []
+      filters: [priority = 'High']
+      time_range: null
+    golden_sql: SELECT COUNT(*) AS claim_count FROM claims_view WHERE priority = 'High'
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q082
+    question: How many claims were created in May 2025?
+    domain: claims
+    difficulty: easy
+    template_id: in_month|claims_view|claim_count|2025-05
+    golden_plan:
+      views: [claims_view]
+      metrics: [claim_count]
+      dimensions: []
+      filters: []
+      time_range: {column: created_date, start: '2025-05-01', end: '2025-05-31'}
+    golden_sql: SELECT COUNT(*) AS claim_count FROM claims_view WHERE created_date >= DATE '2025-05-01' AND created_date
+      < DATE '2025-06-01'
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q083
+    question: How many claims are in each status?
+    domain: claims
+    difficulty: medium
+    template_id: by_dim|claims_view|claim_count|status
+    golden_plan:
+      views: [claims_view]
+      metrics: [claim_count]
+      dimensions: [status]
+      filters: []
+      time_range: null
+    golden_sql: SELECT status, COUNT(*) AS claim_count FROM claims_view GROUP BY status ORDER BY status
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q084
+    question: What is the requested amount by service category?
+    domain: claims
+    difficulty: medium
+    template_id: by_dim|claims_view|requested_amount_usd|service_category
+    golden_plan:
+      views: [claims_view]
+      metrics: [requested_amount_usd]
+      dimensions: [service_category]
+      filters: []
+      time_range: null
+    golden_sql: SELECT service_category, SUM(requested_usd) AS requested_amount_usd FROM claims_view GROUP BY service_category
+      ORDER BY service_category
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q085
+    question: How many open claims are in each aging bucket?
+    domain: claims
+    difficulty: medium
+    template_id: by_dim|claims_aging|aged_open_claims|aging_bucket
+    golden_plan:
+      views: [claims_aging]
+      metrics: [aged_open_claims]
+      dimensions: [aging_bucket]
+      filters: []
+      time_range: null
+    golden_sql: SELECT aging_bucket, SUM(open_claims) AS aged_open_claims FROM claims_aging GROUP BY aging_bucket ORDER
+      BY aging_bucket
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q086
+    question: How many claims were created each month?
+    domain: claims
+    difficulty: medium
+    template_id: by_month|claims_view|claim_count
+    golden_plan:
+      views: [claims_view]
+      metrics: [claim_count]
+      dimensions: [month]
+      filters: []
+      time_range: null
+      order_by: [month]
+    golden_sql: SELECT CAST(date_trunc('month', created_date) AS DATE) AS month, COUNT(*) AS claim_count FROM claims_view
+      GROUP BY 1 ORDER BY 1
+    tolerance: {abs: 0, rel: 0, order_matters: true}
+  - id: q087
+    question: What is the claim denial rate by service category?
+    domain: claims
+    difficulty: medium
+    template_id: by_dim|claims_view|claim_denial_rate|service_category
+    golden_plan:
+      views: [claims_view]
+      metrics: [claim_denial_rate]
+      dimensions: [service_category]
+      filters: []
+      time_range: null
+    golden_sql: SELECT service_category, AVG(CASE WHEN status = 'Denied' THEN 1.0 ELSE 0.0 END) AS claim_denial_rate FROM
+      claims_view GROUP BY service_category ORDER BY service_category
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q088
+    question: What is the average time to close a claim by priority?
+    domain: claims
+    difficulty: medium
+    template_id: by_dim|claims_view|avg_days_to_close|priority
+    golden_plan:
+      views: [claims_view]
+      metrics: [avg_days_to_close]
+      dimensions: [priority]
+      filters: []
+      time_range: null
+    golden_sql: SELECT priority, AVG(days_to_close) AS avg_days_to_close FROM claims_view GROUP BY priority ORDER BY priority
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q089
+    question: How many claims are in each escalation path?
+    domain: claims
+    difficulty: medium
+    template_id: by_dim|claims_view|claim_count|escalation
+    golden_plan:
+      views: [claims_view]
+      metrics: [claim_count]
+      dimensions: [escalation]
+      filters: []
+      time_range: null
+    golden_sql: SELECT escalation, COUNT(*) AS claim_count FROM claims_view GROUP BY escalation ORDER BY escalation
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q090
+    question: How much was approved on dental claims?
+    domain: claims
+    difficulty: medium
+    template_id: null
+    golden_plan:
+      views: [claims_view]
+      metrics: [approved_amount_usd]
+      dimensions: []
+      filters: [service_category = 'Dental']
+      time_range: null
+    golden_sql: SELECT SUM(approved_usd) AS approved_amount_usd FROM claims_view WHERE service_category = 'Dental'
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q091
+    question: How many claims older than 90 days are still open?
+    domain: claims
+    difficulty: medium
+    template_id: null
+    golden_plan:
+      views: [claims_aging]
+      metrics: [aged_open_claims]
+      dimensions: []
+      filters: [aging_bucket = '90+']
+      time_range: null
+    golden_sql: SELECT SUM(open_claims) AS aged_open_claims FROM claims_aging WHERE aging_bucket = '90+'
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q092
+    question: Which 5 clients have the most open claims?
+    domain: claims
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [claims_view, clients_view]
+      metrics: [open_claim_count]
+      dimensions: [clients_view.client_name]
+      filters: []
+      time_range: null
+      order_by: [open_claim_count desc]
+      limit: 5
+    golden_sql: SELECT c.client_name, COUNT(*) FILTER (WHERE cl.is_open) AS open_claim_count FROM claims_view cl JOIN clients_view
+      c ON cl.client_id = c.client_id GROUP BY c.client_name ORDER BY open_claim_count DESC, c.client_name LIMIT 5
+    tolerance: {abs: 0, rel: 0, order_matters: true}
+  - id: q093
+    question: What share of the requested claim dollars was approved, by service category?
+    domain: claims
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [claims_view]
+      metrics: [approval_share]
+      dimensions: [service_category]
+      filters: []
+      time_range: null
+    golden_sql: SELECT service_category, SUM(approved_usd) / NULLIF(SUM(requested_usd), 0) AS approval_share FROM claims_view
+      GROUP BY service_category ORDER BY service_category
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q094
+    question: What is the claim denial rate by state?
+    domain: claims
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [claims_view, clients_view]
+      metrics: [claim_denial_rate]
+      dimensions: [clients_view.state]
+      filters: []
+      time_range: null
+    golden_sql: SELECT c.state, AVG(CASE WHEN cl.status = 'Denied' THEN 1.0 ELSE 0.0 END) AS claim_denial_rate FROM claims_view
+      cl JOIN clients_view c ON cl.client_id = c.client_id GROUP BY c.state ORDER BY c.state
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q095
+    question: Which aging bucket holds the most requested dollars on open claims?
+    domain: claims
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [claims_aging]
+      metrics: [aged_requested_usd]
+      dimensions: [aging_bucket]
+      filters: []
+      time_range: null
+      order_by: [aged_requested_usd desc]
+      limit: 1
+    golden_sql: SELECT aging_bucket, SUM(requested_usd) AS aged_requested_usd FROM claims_aging GROUP BY aging_bucket ORDER
+      BY aged_requested_usd DESC, aging_bucket LIMIT 1
+    tolerance: {abs: 0.01, rel: 0, order_matters: true}
+  - id: q096
+    question: What is the average requested amount of high dollar claims compared with standard claims?
+    domain: claims
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [claims_view]
+      metrics: [avg_requested_usd]
+      dimensions: [escalation]
+      filters: ['escalation IN (''High Dollar'', ''Standard'')']
+      time_range: null
+    golden_sql: SELECT escalation, AVG(requested_usd) AS avg_requested_usd FROM claims_view WHERE escalation IN ('High
+      Dollar', 'Standard') GROUP BY escalation ORDER BY escalation
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q097
+    question: What share of claims created in the first quarter of 2025 are still open?
+    domain: claims
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [claims_view]
+      metrics: [open_share]
+      dimensions: []
+      filters: []
+      time_range: {column: created_date, start: '2025-01-01', end: '2025-03-31'}
+    golden_sql: SELECT AVG(CASE WHEN is_open THEN 1.0 ELSE 0.0 END) AS open_share FROM claims_view WHERE created_date >=
+      DATE '2025-01-01' AND created_date < DATE '2025-04-01'
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q098
+    question: Which 3 clients have the most requested dollars in open claims over 60 days old?
+    domain: claims
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [claims_aging, clients_view]
+      metrics: [aged_requested_usd]
+      dimensions: [clients_view.client_name]
+      filters: ['aging_bucket IN (''61-90'', ''90+'')']
+      time_range: null
+      order_by: [aged_requested_usd desc]
+      limit: 3
+    golden_sql: SELECT c.client_name, SUM(a.requested_usd) AS aged_requested_usd FROM claims_aging a JOIN clients_view
+      c ON a.client_id = c.client_id WHERE a.aging_bucket IN ('61-90', '90+') GROUP BY c.client_name ORDER BY aged_requested_usd
+      DESC, c.client_name LIMIT 3
+    tolerance: {abs: 0.01, rel: 0, order_matters: true}
+  - id: q099
+    question: How many claims were closed within 30 days, by priority?
+    domain: claims
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [claims_view]
+      metrics: [claim_count]
+      dimensions: [priority]
+      filters: [days_to_close <= 30]
+      time_range: null
+    golden_sql: SELECT priority, COUNT(*) AS claim_count FROM claims_view WHERE days_to_close <= 30 GROUP BY priority ORDER
+      BY priority
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q100
+    question: What is the median time to close a claim by service category?
+    domain: claims
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [claims_view]
+      metrics: [median_days_to_close]
+      dimensions: [service_category]
+      filters: []
+      time_range: null
+    golden_sql: SELECT service_category, MEDIAN(days_to_close) AS median_days_to_close FROM claims_view WHERE days_to_close
+      IS NOT NULL GROUP BY service_category ORDER BY service_category
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q101
+    question: What is the claim denial rate by client type?
+    domain: claims
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [claims_view, clients_view]
+      metrics: [claim_denial_rate]
+      dimensions: [clients_view.client_type]
+      filters: []
+      time_range: null
+    golden_sql: SELECT c.client_type, AVG(CASE WHEN cl.status = 'Denied' THEN 1.0 ELSE 0.0 END) AS claim_denial_rate FROM
+      claims_view cl JOIN clients_view c ON cl.client_id = c.client_id GROUP BY c.client_type ORDER BY c.client_type
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q102
+    question: Each month, how many claims were created and how many of those are still open?
+    domain: claims
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [claims_view]
+      metrics: [claim_count, open_claim_count]
+      dimensions: [month]
+      filters: []
+      time_range: null
+      order_by: [month]
+    golden_sql: SELECT CAST(date_trunc('month', created_date) AS DATE) AS month, COUNT(*) AS claim_count, COUNT(*) FILTER
+      (WHERE is_open) AS open_claim_count FROM claims_view GROUP BY 1 ORDER BY 1
+    tolerance: {abs: 0, rel: 0, order_matters: true}
+  - id: q103
+    question: How many support tickets are there?
+    domain: support
+    difficulty: easy
+    template_id: overall|tickets_view_qs|ticket_count
+    golden_plan:
+      views: [tickets_view_qs]
+      metrics: [ticket_count]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT COUNT(*) AS ticket_count FROM tickets_view_qs
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q104
+    question: How many tickets are still open?
+    domain: support
+    difficulty: easy
+    template_id: overall|tickets_view_qs|open_ticket_count
+    golden_plan:
+      views: [tickets_view_qs]
+      metrics: [open_ticket_count]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT COUNT(*) FILTER (WHERE is_open) AS open_ticket_count FROM tickets_view_qs
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q105
+    question: On average, how many days does it take to close a ticket?
+    domain: support
+    difficulty: easy
+    template_id: overall|tickets_view_qs|avg_days_to_close_ticket
+    golden_plan:
+      views: [tickets_view_qs]
+      metrics: [avg_days_to_close_ticket]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT AVG(days_to_close) AS avg_days_to_close_ticket FROM tickets_view_qs
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q106
+    question: How many tickets came from VIP members?
+    domain: support
+    difficulty: easy
+    template_id: overall|tickets_view_qs|vip_ticket_count
+    golden_plan:
+      views: [tickets_view_qs]
+      metrics: [vip_ticket_count]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT COUNT(*) FILTER (WHERE is_vip) AS vip_ticket_count FROM tickets_view_qs
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q107
+    question: How many tickets are waiting on the member?
+    domain: support
+    difficulty: easy
+    template_id: filtered|tickets_view_qs|ticket_count|status=Waiting on Member
+    golden_plan:
+      views: [tickets_view_qs]
+      metrics: [ticket_count]
+      dimensions: []
+      filters: [status = 'Waiting on Member']
+      time_range: null
+    golden_sql: SELECT COUNT(*) AS ticket_count FROM tickets_view_qs WHERE status = 'Waiting on Member'
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q108
+    question: How many technical support tickets are there?
+    domain: support
+    difficulty: easy
+    template_id: filtered|tickets_view_qs|ticket_count|ticket_type=Technical Support
+    golden_plan:
+      views: [tickets_view_qs]
+      metrics: [ticket_count]
+      dimensions: []
+      filters: [ticket_type = 'Technical Support']
+      time_range: null
+    golden_sql: SELECT COUNT(*) AS ticket_count FROM tickets_view_qs WHERE ticket_type = 'Technical Support'
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q109
+    question: How many high priority tickets are there?
+    domain: support
+    difficulty: easy
+    template_id: filtered|tickets_view_qs|ticket_count|priority=High
+    golden_plan:
+      views: [tickets_view_qs]
+      metrics: [ticket_count]
+      dimensions: []
+      filters: [priority = 'High']
+      time_range: null
+    golden_sql: SELECT COUNT(*) AS ticket_count FROM tickets_view_qs WHERE priority = 'High'
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q110
+    question: How many tickets were opened in April 2025?
+    domain: support
+    difficulty: easy
+    template_id: in_month|tickets_view_qs|ticket_count|2025-04
+    golden_plan:
+      views: [tickets_view_qs]
+      metrics: [ticket_count]
+      dimensions: []
+      filters: []
+      time_range: {column: created_date, start: '2025-04-01', end: '2025-04-30'}
+    golden_sql: SELECT COUNT(*) AS ticket_count FROM tickets_view_qs WHERE created_date >= DATE '2025-04-01' AND created_date
+      < DATE '2025-05-01'
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q111
+    question: How many tickets are on hold?
+    domain: support
+    difficulty: easy
+    template_id: filtered|tickets_view_qs|ticket_count|status=On Hold
+    golden_plan:
+      views: [tickets_view_qs]
+      metrics: [ticket_count]
+      dimensions: []
+      filters: [status = 'On Hold']
+      time_range: null
+    golden_sql: SELECT COUNT(*) AS ticket_count FROM tickets_view_qs WHERE status = 'On Hold'
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q112
+    question: How many closed tickets are there?
+    domain: support
+    difficulty: easy
+    template_id: filtered|tickets_view_qs|ticket_count|status=Closed
+    golden_plan:
+      views: [tickets_view_qs]
+      metrics: [ticket_count]
+      dimensions: []
+      filters: [status = 'Closed']
+      time_range: null
+    golden_sql: SELECT COUNT(*) AS ticket_count FROM tickets_view_qs WHERE status = 'Closed'
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q113
+    question: How many tickets are there of each type?
+    domain: support
+    difficulty: medium
+    template_id: by_dim|tickets_view_qs|ticket_count|ticket_type
+    golden_plan:
+      views: [tickets_view_qs]
+      metrics: [ticket_count]
+      dimensions: [ticket_type]
+      filters: []
+      time_range: null
+    golden_sql: SELECT ticket_type, COUNT(*) AS ticket_count FROM tickets_view_qs GROUP BY ticket_type ORDER BY ticket_type
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q114
+    question: How many tickets are in each status?
+    domain: support
+    difficulty: medium
+    template_id: by_dim|tickets_view_qs|ticket_count|status
+    golden_plan:
+      views: [tickets_view_qs]
+      metrics: [ticket_count]
+      dimensions: [status]
+      filters: []
+      time_range: null
+    golden_sql: SELECT status, COUNT(*) AS ticket_count FROM tickets_view_qs GROUP BY status ORDER BY status
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q115
+    question: What is the SLA breach rate by priority?
+    domain: support
+    difficulty: medium
+    template_id: by_dim|tickets_view_qs|sla_breach_rate|priority
+    golden_plan:
+      views: [tickets_view_qs]
+      metrics: [sla_breach_rate]
+      dimensions: [priority]
+      filters: []
+      time_range: null
+    golden_sql: SELECT priority, AVG(CASE WHEN sla_breached THEN 1.0 ELSE 0.0 END) AS sla_breach_rate FROM tickets_view_qs
+      GROUP BY priority ORDER BY priority
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q116
+    question: How many tickets were opened each month?
+    domain: support
+    difficulty: medium
+    template_id: by_month|tickets_view_qs|ticket_count
+    golden_plan:
+      views: [tickets_view_qs]
+      metrics: [ticket_count]
+      dimensions: [month]
+      filters: []
+      time_range: null
+      order_by: [month]
+    golden_sql: SELECT CAST(date_trunc('month', created_date) AS DATE) AS month, COUNT(*) AS ticket_count FROM tickets_view_qs
+      GROUP BY 1 ORDER BY 1
+    tolerance: {abs: 0, rel: 0, order_matters: true}
+  - id: q117
+    question: What was the SLA breach rate in each month?
+    domain: support
+    difficulty: medium
+    template_id: by_month|tickets_view_qs|sla_breach_rate
+    golden_plan:
+      views: [tickets_view_qs]
+      metrics: [sla_breach_rate]
+      dimensions: [month]
+      filters: []
+      time_range: null
+      order_by: [month]
+    golden_sql: SELECT CAST(date_trunc('month', created_date) AS DATE) AS month, AVG(CASE WHEN sla_breached THEN 1.0 ELSE
+      0.0 END) AS sla_breach_rate FROM tickets_view_qs GROUP BY 1 ORDER BY 1
+    tolerance: {abs: 0.0001, rel: 0, order_matters: true}
+  - id: q118
+    question: How many open tickets are there of each type?
+    domain: support
+    difficulty: medium
+    template_id: by_dim|tickets_view_qs|open_ticket_count|ticket_type
+    golden_plan:
+      views: [tickets_view_qs]
+      metrics: [open_ticket_count]
+      dimensions: [ticket_type]
+      filters: []
+      time_range: null
+    golden_sql: SELECT ticket_type, COUNT(*) FILTER (WHERE is_open) AS open_ticket_count FROM tickets_view_qs GROUP BY
+      ticket_type ORDER BY ticket_type
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q119
+    question: Which 3 ticket types take longest to close on average?
+    domain: support
+    difficulty: medium
+    template_id: top_n|tickets_view_qs|avg_days_to_close_ticket|ticket_type|3
+    golden_plan:
+      views: [tickets_view_qs]
+      metrics: [avg_days_to_close_ticket]
+      dimensions: [ticket_type]
+      filters: []
+      time_range: null
+      order_by: [avg_days_to_close_ticket desc]
+      limit: 3
+    golden_sql: SELECT ticket_type, AVG(days_to_close) AS avg_days_to_close_ticket FROM tickets_view_qs GROUP BY ticket_type
+      ORDER BY avg_days_to_close_ticket DESC NULLS LAST, ticket_type LIMIT 3
+    tolerance: {abs: 0.01, rel: 0, order_matters: true}
+  - id: q120
+    question: What is the SLA breach rate for high priority tickets?
+    domain: support
+    difficulty: medium
+    template_id: null
+    golden_plan:
+      views: [tickets_view_qs]
+      metrics: [sla_breach_rate]
+      dimensions: []
+      filters: [priority = 'High']
+      time_range: null
+    golden_sql: SELECT AVG(CASE WHEN sla_breached THEN 1.0 ELSE 0.0 END) AS sla_breach_rate FROM tickets_view_qs WHERE
+      priority = 'High'
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q121
+    question: How many substantiation tickets were opened in the second quarter of 2025?
+    domain: support
+    difficulty: medium
+    template_id: null
+    golden_plan:
+      views: [tickets_view_qs]
+      metrics: [ticket_count]
+      dimensions: []
+      filters: [category = 'Substantiation']
+      time_range: {column: created_date, start: '2025-04-01', end: '2025-06-30'}
+    golden_sql: SELECT COUNT(*) AS ticket_count FROM tickets_view_qs WHERE category = 'Substantiation' AND created_date
+      >= DATE '2025-04-01' AND created_date < DATE '2025-07-01'
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q122
+    question: Which 5 clients have the most open tickets?
+    domain: support
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [tickets_view_qs, clients_view]
+      metrics: [open_ticket_count]
+      dimensions: [clients_view.client_name]
+      filters: []
+      time_range: null
+      order_by: [open_ticket_count desc]
+      limit: 5
+    golden_sql: SELECT c.client_name, COUNT(*) FILTER (WHERE t.is_open) AS open_ticket_count FROM tickets_view_qs t JOIN
+      clients_view c ON t.client_id = c.client_id GROUP BY c.client_name ORDER BY open_ticket_count DESC, c.client_name
+      LIMIT 5
+    tolerance: {abs: 0, rel: 0, order_matters: true}
+  - id: q123
+    question: What is the SLA breach rate by state?
+    domain: support
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [tickets_view_qs, clients_view]
+      metrics: [sla_breach_rate]
+      dimensions: [clients_view.state]
+      filters: []
+      time_range: null
+    golden_sql: SELECT c.state, AVG(CASE WHEN t.sla_breached THEN 1.0 ELSE 0.0 END) AS sla_breach_rate FROM tickets_view_qs
+      t JOIN clients_view c ON t.client_id = c.client_id GROUP BY c.state ORDER BY c.state
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q124
+    question: Do VIP tickets close faster than other tickets? Show the average days to close for each.
+    domain: support
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [tickets_view_qs]
+      metrics: [avg_days_to_close_ticket]
+      dimensions: [is_vip]
+      filters: []
+      time_range: null
+    golden_sql: SELECT is_vip, AVG(days_to_close) AS avg_days_to_close_ticket FROM tickets_view_qs GROUP BY is_vip ORDER
+      BY is_vip
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q125
+    question: Which ticket type has the highest SLA breach rate?
+    domain: support
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [tickets_view_qs]
+      metrics: [sla_breach_rate]
+      dimensions: [ticket_type]
+      filters: []
+      time_range: null
+      order_by: [sla_breach_rate desc]
+      limit: 1
+    golden_sql: SELECT ticket_type, AVG(CASE WHEN sla_breached THEN 1.0 ELSE 0.0 END) AS sla_breach_rate FROM tickets_view_qs
+      GROUP BY ticket_type ORDER BY sla_breach_rate DESC, ticket_type LIMIT 1
+    tolerance: {abs: 0.0001, rel: 0, order_matters: true}
+  - id: q126
+    question: What share of tickets are still open for each priority?
+    domain: support
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [tickets_view_qs]
+      metrics: [open_share]
+      dimensions: [priority]
+      filters: []
+      time_range: null
+    golden_sql: SELECT priority, AVG(CASE WHEN is_open THEN 1.0 ELSE 0.0 END) AS open_share FROM tickets_view_qs GROUP
+      BY priority ORDER BY priority
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q127
+    question: How many tickets per 100 members does each state have?
+    domain: support
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [tickets_view_qs, members_view, clients_view]
+      metrics: [tickets_per_100_members]
+      dimensions: [clients_view.state]
+      filters: []
+      time_range: null
+    golden_sql: WITH t AS (SELECT client_id, COUNT(*) AS tickets FROM tickets_view_qs GROUP BY client_id), m AS (SELECT
+      client_id, COUNT(*) AS members FROM members_view GROUP BY client_id) SELECT c.state, 100.0 * SUM(COALESCE(t.tickets,
+      0)) / NULLIF(SUM(m.members), 0) AS tickets_per_100_members FROM clients_view c JOIN m ON m.client_id = c.client_id
+      LEFT JOIN t ON t.client_id = c.client_id GROUP BY c.state ORDER BY c.state
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q128
+    question: What is the median time to close a ticket by ticket type?
+    domain: support
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [tickets_view_qs]
+      metrics: [median_days_to_close]
+      dimensions: [ticket_type]
+      filters: []
+      time_range: null
+    golden_sql: SELECT ticket_type, MEDIAN(days_to_close) AS median_days_to_close FROM tickets_view_qs WHERE days_to_close
+      IS NOT NULL GROUP BY ticket_type ORDER BY ticket_type
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q129
+    question: How did the number of tickets opened change month over month?
+    domain: support
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [tickets_view_qs]
+      metrics: [ticket_count, change]
+      dimensions: [month]
+      filters: []
+      time_range: null
+      order_by: [month]
+    golden_sql: SELECT CAST(date_trunc('month', created_date) AS DATE) AS month, COUNT(*) AS ticket_count, COUNT(*) - LAG(COUNT(*))
+      OVER (ORDER BY CAST(date_trunc('month', created_date) AS DATE)) AS change FROM tickets_view_qs GROUP BY 1 ORDER BY
+      1
+    tolerance: {abs: 0, rel: 0, order_matters: true}
+  - id: q130
+    question: Which 3 clients have the highest SLA breach rate among clients with at least 5 tickets?
+    domain: support
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [tickets_view_qs, clients_view]
+      metrics: [sla_breach_rate]
+      dimensions: [clients_view.client_name]
+      filters: []
+      time_range: null
+      order_by: [sla_breach_rate desc]
+      limit: 3
+    golden_sql: SELECT c.client_name, AVG(CASE WHEN t.sla_breached THEN 1.0 ELSE 0.0 END) AS sla_breach_rate FROM tickets_view_qs
+      t JOIN clients_view c ON t.client_id = c.client_id GROUP BY c.client_name HAVING COUNT(*) >= 5 ORDER BY sla_breach_rate
+      DESC, c.client_name LIMIT 3
+    tolerance: {abs: 0.0001, rel: 0, order_matters: true}
+  - id: q131
+    question: What share of substantiation tickets missed their SLA, by priority?
+    domain: support
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [tickets_view_qs]
+      metrics: [sla_breach_rate]
+      dimensions: [priority]
+      filters: [category = 'Substantiation']
+      time_range: null
+    golden_sql: SELECT priority, AVG(CASE WHEN sla_breached THEN 1.0 ELSE 0.0 END) AS sla_breach_rate FROM tickets_view_qs
+      WHERE category = 'Substantiation' GROUP BY priority ORDER BY priority
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q132
+    question: What is the total amount billed?
+    domain: billing
+    difficulty: easy
+    template_id: overall|bills_view|total_billed
+    golden_plan:
+      views: [bills_view]
+      metrics: [total_billed]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT SUM(total_billed_usd) AS total_billed FROM bills_view
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q133
+    question: How much premium was billed?
+    domain: billing
+    difficulty: easy
+    template_id: overall|bills_view|premium_billed_usd
+    golden_plan:
+      views: [bills_view]
+      metrics: [premium_billed_usd]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT SUM(premium_usd) AS premium_billed_usd FROM bills_view
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q134
+    question: How much was billed in admin fees?
+    domain: billing
+    difficulty: easy
+    template_id: overall|bills_view|admin_fees_usd
+    golden_plan:
+      views: [bills_view]
+      metrics: [admin_fees_usd]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT SUM(admin_fee_usd) AS admin_fees_usd FROM bills_view
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q135
+    question: How much was billed in broker fees?
+    domain: billing
+    difficulty: easy
+    template_id: overall|bills_view|broker_fees_usd
+    golden_plan:
+      views: [bills_view]
+      metrics: [broker_fees_usd]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT SUM(broker_fee_usd) AS broker_fees_usd FROM bills_view
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q136
+    question: How much was billed in reserve charges?
+    domain: billing
+    difficulty: easy
+    template_id: overall|bills_view|reserve_charges_usd
+    golden_plan:
+      views: [bills_view]
+      metrics: [reserve_charges_usd]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT SUM(reserve_charge_usd) AS reserve_charges_usd FROM bills_view
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q137
+    question: How many member months were billed?
+    domain: billing
+    difficulty: easy
+    template_id: overall|bills_view|billed_members
+    golden_plan:
+      views: [bills_view]
+      metrics: [billed_members]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT SUM(member_count) AS billed_members FROM bills_view
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q138
+    question: How many clients appear in the book of business?
+    domain: billing
+    difficulty: easy
+    template_id: overall|book_of_business|bob_client_count
+    golden_plan:
+      views: [book_of_business]
+      metrics: [bob_client_count]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT COUNT(DISTINCT client_id) AS bob_client_count FROM book_of_business
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q139
+    question: What is the total billed across the book of business?
+    domain: billing
+    difficulty: easy
+    template_id: overall|book_of_business|bob_total_billed_usd
+    golden_plan:
+      views: [book_of_business]
+      metrics: [bob_total_billed_usd]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT SUM(total_billed_usd) AS bob_total_billed_usd FROM book_of_business
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q140
+    question: How much was billed in total in February 2025?
+    domain: billing
+    difficulty: easy
+    template_id: in_month|bills_view|total_billed|2025-02
+    golden_plan:
+      views: [bills_view]
+      metrics: [total_billed]
+      dimensions: []
+      filters: []
+      time_range: {column: billing_month, start: '2025-02-01', end: '2025-02-28'}
+    golden_sql: SELECT SUM(total_billed_usd) AS total_billed FROM bills_view WHERE billing_month >= DATE '2025-02-01' AND
+      billing_month < DATE '2025-03-01'
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q141
+    question: How much premium was billed for BCBS plans?
+    domain: billing
+    difficulty: easy
+    template_id: filtered|bills_view|premium_billed_usd|carrier=BCBS
+    golden_plan:
+      views: [bills_view]
+      metrics: [premium_billed_usd]
+      dimensions: []
+      filters: [carrier = 'BCBS']
+      time_range: null
+    golden_sql: SELECT SUM(premium_usd) AS premium_billed_usd FROM bills_view WHERE carrier = 'BCBS'
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q142
+    question: How many enrolled member months does the book of business show?
+    domain: billing
+    difficulty: easy
+    template_id: overall|book_of_business|bob_member_months
+    golden_plan:
+      views: [book_of_business]
+      metrics: [bob_member_months]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT SUM(enrolled_members) AS bob_member_months FROM book_of_business
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q143
+    question: What was the total billed each month?
+    domain: billing
+    difficulty: medium
+    template_id: by_month|bills_view|total_billed
+    golden_plan:
+      views: [bills_view]
+      metrics: [total_billed]
+      dimensions: [month]
+      filters: []
+      time_range: null
+      order_by: [month]
+    golden_sql: SELECT CAST(date_trunc('month', billing_month) AS DATE) AS month, SUM(total_billed_usd) AS total_billed
+      FROM bills_view GROUP BY 1 ORDER BY 1
+    tolerance: {abs: 0.01, rel: 0, order_matters: true}
+  - id: q144
+    question: How much premium was billed per carrier?
+    domain: billing
+    difficulty: medium
+    template_id: by_dim|bills_view|premium_billed_usd|carrier
+    golden_plan:
+      views: [bills_view]
+      metrics: [premium_billed_usd]
+      dimensions: [carrier]
+      filters: []
+      time_range: null
+    golden_sql: SELECT carrier, SUM(premium_usd) AS premium_billed_usd FROM bills_view GROUP BY carrier ORDER BY carrier
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q145
+    question: What is the total billed by state in the book of business?
+    domain: billing
+    difficulty: medium
+    template_id: by_dim|book_of_business|bob_total_billed_usd|state
+    golden_plan:
+      views: [book_of_business]
+      metrics: [bob_total_billed_usd]
+      dimensions: [state]
+      filters: []
+      time_range: null
+    golden_sql: SELECT state, SUM(total_billed_usd) AS bob_total_billed_usd FROM book_of_business GROUP BY state ORDER
+      BY state
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q146
+    question: What is the premium billed by client group size?
+    domain: billing
+    difficulty: medium
+    template_id: by_dim|book_of_business|bob_premium_usd|group_size_bucket
+    golden_plan:
+      views: [book_of_business]
+      metrics: [bob_premium_usd]
+      dimensions: [group_size_bucket]
+      filters: []
+      time_range: null
+    golden_sql: SELECT group_size_bucket, SUM(premium_usd) AS bob_premium_usd FROM book_of_business GROUP BY group_size_bucket
+      ORDER BY group_size_bucket
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q147
+    question: Which 3 carriers have the most member months billed?
+    domain: billing
+    difficulty: medium
+    template_id: top_n|bills_view|billed_members|carrier|3
+    golden_plan:
+      views: [bills_view]
+      metrics: [billed_members]
+      dimensions: [carrier]
+      filters: []
+      time_range: null
+      order_by: [billed_members desc]
+      limit: 3
+    golden_sql: SELECT carrier, SUM(member_count) AS billed_members FROM bills_view GROUP BY carrier ORDER BY billed_members
+      DESC NULLS LAST, carrier LIMIT 3
+    tolerance: {abs: 0, rel: 0, order_matters: true}
+  - id: q148
+    question: What is the admin fee revenue by client status?
+    domain: billing
+    difficulty: medium
+    template_id: by_dim|book_of_business|bob_admin_fee_usd|client_status
+    golden_plan:
+      views: [book_of_business]
+      metrics: [bob_admin_fee_usd]
+      dimensions: [client_status]
+      filters: []
+      time_range: null
+    golden_sql: SELECT client_status, SUM(admin_fee_usd) AS bob_admin_fee_usd FROM book_of_business GROUP BY client_status
+      ORDER BY client_status
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q149
+    question: How many member months were billed each month?
+    domain: billing
+    difficulty: medium
+    template_id: by_month|bills_view|billed_members
+    golden_plan:
+      views: [bills_view]
+      metrics: [billed_members]
+      dimensions: [month]
+      filters: []
+      time_range: null
+      order_by: [month]
+    golden_sql: SELECT CAST(date_trunc('month', billing_month) AS DATE) AS month, SUM(member_count) AS billed_members FROM
+      bills_view GROUP BY 1 ORDER BY 1
+    tolerance: {abs: 0, rel: 0, order_matters: true}
+  - id: q150
+    question: How much was billed in broker fees in the second quarter of 2025?
+    domain: billing
+    difficulty: medium
+    template_id: null
+    golden_plan:
+      views: [bills_view]
+      metrics: [broker_fees_usd]
+      dimensions: []
+      filters: []
+      time_range: {column: billing_month, start: '2025-04-01', end: '2025-06-30'}
+    golden_sql: SELECT SUM(broker_fee_usd) AS broker_fees_usd FROM bills_view WHERE billing_month >= DATE '2025-04-01'
+      AND billing_month < DATE '2025-07-01'
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q151
+    question: What was the total billed for active clients only?
+    domain: billing
+    difficulty: medium
+    template_id: null
+    golden_plan:
+      views: [book_of_business]
+      metrics: [bob_total_billed_usd]
+      dimensions: []
+      filters: [client_status = 'Active']
+      time_range: null
+    golden_sql: SELECT SUM(total_billed_usd) AS bob_total_billed_usd FROM book_of_business WHERE client_status = 'Active'
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q152
+    question: Which 5 clients were billed the most in total?
+    domain: billing
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [book_of_business]
+      metrics: [bob_total_billed_usd]
+      dimensions: [client_name]
+      filters: []
+      time_range: null
+      order_by: [bob_total_billed_usd desc]
+      limit: 5
+    golden_sql: SELECT client_name, SUM(total_billed_usd) AS bob_total_billed_usd FROM book_of_business GROUP BY client_name
+      ORDER BY bob_total_billed_usd DESC, client_name LIMIT 5
+    tolerance: {abs: 0.01, rel: 0, order_matters: true}
+  - id: q153
+    question: What is the average premium per member month by carrier?
+    domain: billing
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [bills_view]
+      metrics: [premium_pmpm]
+      dimensions: [carrier]
+      filters: []
+      time_range: null
+    golden_sql: SELECT carrier, SUM(premium_usd) / NULLIF(SUM(member_count), 0) AS premium_pmpm FROM bills_view GROUP BY
+      carrier ORDER BY carrier
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q154
+    question: What share of the total billed is admin fees, each month?
+    domain: billing
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [bills_view]
+      metrics: [admin_fee_share]
+      dimensions: [billing_month]
+      filters: []
+      time_range: null
+      order_by: [billing_month]
+    golden_sql: SELECT billing_month, SUM(admin_fee_usd) / NULLIF(SUM(total_billed_usd), 0) AS admin_fee_share FROM bills_view
+      GROUP BY billing_month ORDER BY billing_month
+    tolerance: {abs: 0.0001, rel: 0, order_matters: true}
+  - id: q155
+    question: Which state has the highest admin fee per enrolled member month?
+    domain: billing
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [book_of_business]
+      metrics: [admin_fee_pmpm]
+      dimensions: [state]
+      filters: []
+      time_range: null
+      order_by: [admin_fee_pmpm desc]
+      limit: 1
+    golden_sql: SELECT state, SUM(admin_fee_usd) / NULLIF(SUM(enrolled_members), 0) AS admin_fee_pmpm FROM book_of_business
+      GROUP BY state ORDER BY admin_fee_pmpm DESC, state LIMIT 1
+    tolerance: {abs: 0.01, rel: 0, order_matters: true}
+  - id: q156
+    question: How did the total billed change from January to June 2025?
+    domain: billing
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [bills_view]
+      metrics: [total_billed_change]
+      dimensions: []
+      filters: []
+      time_range: {column: billing_month, start: '2025-01-01', end: '2025-06-30'}
+    golden_sql: SELECT SUM(total_billed_usd) FILTER (WHERE billing_month = DATE '2025-06-01') - SUM(total_billed_usd) FILTER
+      (WHERE billing_month = DATE '2025-01-01') AS total_billed_change FROM bills_view
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q157
+    question: What is each client type's share of total premium billed?
+    domain: billing
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [book_of_business, clients_view]
+      metrics: [premium_share]
+      dimensions: [clients_view.client_type]
+      filters: []
+      time_range: null
+    golden_sql: SELECT c.client_type, SUM(b.premium_usd) / SUM(SUM(b.premium_usd)) OVER () AS premium_share FROM book_of_business
+      b JOIN clients_view c ON b.client_id = c.client_id GROUP BY c.client_type ORDER BY c.client_type
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q158
+    question: Which 3 clients had the biggest increase in total billed from the first to the second quarter of 2025?
+    domain: billing
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [book_of_business]
+      metrics: [billed_increase]
+      dimensions: [client_name]
+      filters: []
+      time_range: {column: billing_month, start: '2025-01-01', end: '2025-06-30'}
+      order_by: [billed_increase desc]
+      limit: 3
+    golden_sql: SELECT client_name, SUM(total_billed_usd) FILTER (WHERE billing_month >= DATE '2025-04-01') - SUM(total_billed_usd)
+      FILTER (WHERE billing_month < DATE '2025-04-01') AS billed_increase FROM book_of_business WHERE billing_month >=
+      DATE '2025-01-01' AND billing_month < DATE '2025-07-01' GROUP BY client_name ORDER BY billed_increase DESC NULLS
+      LAST, client_name LIMIT 3
+    tolerance: {abs: 0.01, rel: 0, order_matters: true}
+  - id: q159
+    question: What is the running total of amount billed through the first half of 2025?
+    domain: billing
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [bills_view]
+      metrics: [cumulative_billed_usd]
+      dimensions: [billing_month]
+      filters: []
+      time_range: {column: billing_month, start: '2025-01-01', end: '2025-06-30'}
+      order_by: [billing_month]
+    golden_sql: SELECT billing_month, SUM(SUM(total_billed_usd)) OVER (ORDER BY billing_month) AS cumulative_billed_usd
+      FROM bills_view WHERE billing_month >= DATE '2025-01-01' AND billing_month < DATE '2025-07-01' GROUP BY billing_month
+      ORDER BY billing_month
+    tolerance: {abs: 0.01, rel: 0, order_matters: true}
+  - id: q160
+    question: What is the average total billed per client per month, by group size?
+    domain: billing
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [book_of_business]
+      metrics: [avg_billed_per_client_month]
+      dimensions: [group_size_bucket]
+      filters: []
+      time_range: null
+    golden_sql: SELECT group_size_bucket, AVG(total_billed_usd) AS avg_billed_per_client_month FROM book_of_business GROUP
+      BY group_size_bucket ORDER BY group_size_bucket
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q161
+    question: What share of billed premium goes to each carrier in California?
+    domain: billing
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [bills_view, clients_view]
+      metrics: [premium_share]
+      dimensions: [carrier]
+      filters: [clients_view.state = 'CA']
+      time_range: null
+    golden_sql: SELECT b.carrier, SUM(b.premium_usd) / SUM(SUM(b.premium_usd)) OVER () AS premium_share FROM bills_view
+      b JOIN clients_view c ON b.client_id = c.client_id WHERE c.state = 'CA' GROUP BY b.carrier ORDER BY b.carrier
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q162
+    question: How much was billed into reserves in total?
+    domain: reserves
+    difficulty: easy
+    template_id: overall|reserves_pricing|reserves_billed_total_usd
+    golden_plan:
+      views: [reserves_pricing]
+      metrics: [reserves_billed_total_usd]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT SUM(reserves_billed_usd) AS reserves_billed_total_usd FROM reserves_pricing
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q163
+    question: How much was paid in claims from reserves?
+    domain: reserves
+    difficulty: easy
+    template_id: overall|reserves_pricing|reserve_claims_paid_usd
+    golden_plan:
+      views: [reserves_pricing]
+      metrics: [reserve_claims_paid_usd]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT SUM(claims_paid_usd) AS reserve_claims_paid_usd FROM reserves_pricing
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q164
+    question: How much reserve money was refunded to clients?
+    domain: reserves
+    difficulty: easy
+    template_id: overall|reserves_pricing|reserve_refunds_usd
+    golden_plan:
+      views: [reserves_pricing]
+      metrics: [reserve_refunds_usd]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT SUM(return_of_reserve_usd) AS reserve_refunds_usd FROM reserves_pricing
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q165
+    question: What is the overall reserve loss ratio?
+    domain: reserves
+    difficulty: easy
+    template_id: overall|reserves_pricing|reserve_loss_ratio
+    golden_plan:
+      views: [reserves_pricing]
+      metrics: [reserve_loss_ratio]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT SUM(claims_paid_usd) / NULLIF(SUM(reserves_billed_usd), 0) AS reserve_loss_ratio FROM reserves_pricing
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q166
+    question: What is the average reserve balance?
+    domain: reserves
+    difficulty: easy
+    template_id: overall|reserves_pricing|avg_reserve_balance_usd
+    golden_plan:
+      views: [reserves_pricing]
+      metrics: [avg_reserve_balance_usd]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT AVG(balance_usd) AS avg_reserve_balance_usd FROM reserves_pricing
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q167
+    question: What is the overall medical loss ratio?
+    domain: reserves
+    difficulty: easy
+    template_id: overall|pmpm_monthly|medical_loss_ratio
+    golden_plan:
+      views: [pmpm_monthly]
+      metrics: [medical_loss_ratio]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT SUM(claims_paid_usd) / NULLIF(SUM(premium_usd), 0) AS medical_loss_ratio FROM pmpm_monthly
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q168
+    question: What are the overall claims per member per month?
+    domain: reserves
+    difficulty: easy
+    template_id: overall|pmpm_monthly|overall_claims_pmpm
+    golden_plan:
+      views: [pmpm_monthly]
+      metrics: [overall_claims_pmpm]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT SUM(claims_paid_usd) / NULLIF(SUM(members), 0) AS overall_claims_pmpm FROM pmpm_monthly
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q169
+    question: How many member months are there in the PMPM data?
+    domain: reserves
+    difficulty: easy
+    template_id: overall|pmpm_monthly|member_months
+    golden_plan:
+      views: [pmpm_monthly]
+      metrics: [member_months]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT SUM(members) AS member_months FROM pmpm_monthly
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q170
+    question: How many ledger transactions are there?
+    domain: reserves
+    difficulty: easy
+    template_id: overall|ledger_view|transaction_count
+    golden_plan:
+      views: [ledger_view]
+      metrics: [transaction_count]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT COUNT(*) AS transaction_count FROM ledger_view
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q171
+    question: What is the total ledger amount?
+    domain: reserves
+    difficulty: easy
+    template_id: overall|ledger_view|ledger_amount_usd
+    golden_plan:
+      views: [ledger_view]
+      metrics: [ledger_amount_usd]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT SUM(amount_usd) AS ledger_amount_usd FROM ledger_view
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q172
+    question: How many manual ledger transactions are there?
+    domain: reserves
+    difficulty: easy
+    template_id: overall|ledger_view|manual_transaction_count
+    golden_plan:
+      views: [ledger_view]
+      metrics: [manual_transaction_count]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT COUNT(*) FILTER (WHERE source = 'manual') AS manual_transaction_count FROM ledger_view
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q173
+    question: What was the medical loss ratio each month?
+    domain: reserves
+    difficulty: medium
+    template_id: by_month|pmpm_monthly|medical_loss_ratio
+    golden_plan:
+      views: [pmpm_monthly]
+      metrics: [medical_loss_ratio]
+      dimensions: [month]
+      filters: []
+      time_range: null
+      order_by: [month]
+    golden_sql: SELECT CAST(date_trunc('month', month) AS DATE) AS month, SUM(claims_paid_usd) / NULLIF(SUM(premium_usd),
+      0) AS medical_loss_ratio FROM pmpm_monthly GROUP BY 1 ORDER BY 1
+    tolerance: {abs: 0.0001, rel: 0, order_matters: true}
+  - id: q174
+    question: What were the claims per member per month, month by month?
+    domain: reserves
+    difficulty: medium
+    template_id: by_month|pmpm_monthly|overall_claims_pmpm
+    golden_plan:
+      views: [pmpm_monthly]
+      metrics: [overall_claims_pmpm]
+      dimensions: [month]
+      filters: []
+      time_range: null
+      order_by: [month]
+    golden_sql: SELECT CAST(date_trunc('month', month) AS DATE) AS month, SUM(claims_paid_usd) / NULLIF(SUM(members), 0)
+      AS overall_claims_pmpm FROM pmpm_monthly GROUP BY 1 ORDER BY 1
+    tolerance: {abs: 0.01, rel: 0, order_matters: true}
+  - id: q175
+    question: How much was billed into reserves each month?
+    domain: reserves
+    difficulty: medium
+    template_id: by_month|reserves_pricing|reserves_billed_total_usd
+    golden_plan:
+      views: [reserves_pricing]
+      metrics: [reserves_billed_total_usd]
+      dimensions: [month]
+      filters: []
+      time_range: null
+      order_by: [month]
+    golden_sql: SELECT CAST(date_trunc('month', month) AS DATE) AS month, SUM(reserves_billed_usd) AS reserves_billed_total_usd
+      FROM reserves_pricing GROUP BY 1 ORDER BY 1
+    tolerance: {abs: 0.01, rel: 0, order_matters: true}
+  - id: q176
+    question: What was the average reserve balance each month?
+    domain: reserves
+    difficulty: medium
+    template_id: by_month|reserves_pricing|avg_reserve_balance_usd
+    golden_plan:
+      views: [reserves_pricing]
+      metrics: [avg_reserve_balance_usd]
+      dimensions: [month]
+      filters: []
+      time_range: null
+      order_by: [month]
+    golden_sql: SELECT CAST(date_trunc('month', month) AS DATE) AS month, AVG(balance_usd) AS avg_reserve_balance_usd FROM
+      reserves_pricing GROUP BY 1 ORDER BY 1
+    tolerance: {abs: 0.01, rel: 0, order_matters: true}
+  - id: q177
+    question: What is the ledger amount by transaction source?
+    domain: reserves
+    difficulty: medium
+    template_id: by_dim|ledger_view|ledger_amount_usd|source
+    golden_plan:
+      views: [ledger_view]
+      metrics: [ledger_amount_usd]
+      dimensions: [source]
+      filters: []
+      time_range: null
+    golden_sql: SELECT source, SUM(amount_usd) AS ledger_amount_usd FROM ledger_view GROUP BY source ORDER BY source
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q178
+    question: How many ledger transactions were posted each month?
+    domain: reserves
+    difficulty: medium
+    template_id: by_month|ledger_view|transaction_count
+    golden_plan:
+      views: [ledger_view]
+      metrics: [transaction_count]
+      dimensions: [month]
+      filters: []
+      time_range: null
+      order_by: [month]
+    golden_sql: SELECT CAST(date_trunc('month', effective_date) AS DATE) AS month, COUNT(*) AS transaction_count FROM ledger_view
+      GROUP BY 1 ORDER BY 1
+    tolerance: {abs: 0, rel: 0, order_matters: true}
+  - id: q179
+    question: What was the premium per member per month, month by month?
+    domain: reserves
+    difficulty: medium
+    template_id: by_month|pmpm_monthly|overall_premium_pmpm
+    golden_plan:
+      views: [pmpm_monthly]
+      metrics: [overall_premium_pmpm]
+      dimensions: [month]
+      filters: []
+      time_range: null
+      order_by: [month]
+    golden_sql: SELECT CAST(date_trunc('month', month) AS DATE) AS month, SUM(premium_usd) / NULLIF(SUM(members), 0) AS
+      overall_premium_pmpm FROM pmpm_monthly GROUP BY 1 ORDER BY 1
+    tolerance: {abs: 0.01, rel: 0, order_matters: true}
+  - id: q180
+    question: What was the reserve loss ratio each month?
+    domain: reserves
+    difficulty: medium
+    template_id: by_month|reserves_pricing|reserve_loss_ratio
+    golden_plan:
+      views: [reserves_pricing]
+      metrics: [reserve_loss_ratio]
+      dimensions: [month]
+      filters: []
+      time_range: null
+      order_by: [month]
+    golden_sql: SELECT CAST(date_trunc('month', month) AS DATE) AS month, SUM(claims_paid_usd) / NULLIF(SUM(reserves_billed_usd),
+      0) AS reserve_loss_ratio FROM reserves_pricing GROUP BY 1 ORDER BY 1
+    tolerance: {abs: 0.0001, rel: 0, order_matters: true}
+  - id: q181
+    question: What was the medical loss ratio in the second quarter of 2025?
+    domain: reserves
+    difficulty: medium
+    template_id: null
+    golden_plan:
+      views: [pmpm_monthly]
+      metrics: [medical_loss_ratio]
+      dimensions: []
+      filters: []
+      time_range: {column: month, start: '2025-04-01', end: '2025-06-30'}
+    golden_sql: SELECT SUM(claims_paid_usd) / NULLIF(SUM(premium_usd), 0) AS medical_loss_ratio FROM pmpm_monthly WHERE
+      month >= DATE '2025-04-01' AND month < DATE '2025-07-01'
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q182
+    question: How much was paid in card (WEX) ledger transactions in March 2025?
+    domain: reserves
+    difficulty: medium
+    template_id: null
+    golden_plan:
+      views: [ledger_view]
+      metrics: [ledger_amount_usd]
+      dimensions: []
+      filters: [source = 'wex']
+      time_range: {column: effective_date, start: '2025-03-01', end: '2025-03-31'}
+    golden_sql: SELECT SUM(amount_usd) AS ledger_amount_usd FROM ledger_view WHERE source = 'wex' AND effective_date >=
+      DATE '2025-03-01' AND effective_date < DATE '2025-04-01'
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q183
+    question: Which 5 clients have the highest reserve loss ratio?
+    domain: reserves
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [reserves_pricing, clients_view]
+      metrics: [reserve_loss_ratio]
+      dimensions: [clients_view.client_name]
+      filters: []
+      time_range: null
+      order_by: [reserve_loss_ratio desc]
+      limit: 5
+    golden_sql: SELECT c.client_name, SUM(r.claims_paid_usd) / NULLIF(SUM(r.reserves_billed_usd), 0) AS reserve_loss_ratio
+      FROM reserves_pricing r JOIN clients_view c ON r.client_id = c.client_id GROUP BY c.client_name ORDER BY reserve_loss_ratio
+      DESC NULLS LAST, c.client_name LIMIT 5
+    tolerance: {abs: 0.0001, rel: 0, order_matters: true}
+  - id: q184
+    question: What is the medical loss ratio by client group size?
+    domain: reserves
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [pmpm_monthly, clients_view]
+      metrics: [medical_loss_ratio]
+      dimensions: [clients_view.group_size_bucket]
+      filters: []
+      time_range: null
+    golden_sql: SELECT c.group_size_bucket, SUM(p.claims_paid_usd) / NULLIF(SUM(p.premium_usd), 0) AS medical_loss_ratio
+      FROM pmpm_monthly p JOIN clients_view c ON p.client_id = c.client_id GROUP BY c.group_size_bucket ORDER BY c.group_size_bucket
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q185
+    question: 'Produce the monthly MLR report for the first half of 2025: member months, premium, claims paid, premium
+      PMPM, claims PMPM and medical loss ratio for each month.'
+    domain: reserves
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [pmpm_monthly]
+      metrics: [member_months, premium_usd, claims_paid_usd, overall_premium_pmpm, overall_claims_pmpm, medical_loss_ratio]
+      dimensions: [month]
+      filters: []
+      time_range: {column: month, start: '2025-01-01', end: '2025-06-30'}
+      order_by: [month]
+    golden_sql: SELECT month, SUM(members) AS member_months, SUM(premium_usd) AS premium_usd, SUM(claims_paid_usd) AS claims_paid_usd,
+      SUM(premium_usd) / NULLIF(SUM(members), 0) AS premium_pmpm, SUM(claims_paid_usd) / NULLIF(SUM(members), 0) AS claims_pmpm,
+      SUM(claims_paid_usd) / NULLIF(SUM(premium_usd), 0) AS medical_loss_ratio FROM pmpm_monthly WHERE month >= DATE '2025-01-01'
+      AND month < DATE '2025-07-01' GROUP BY month ORDER BY month
+    tolerance: {abs: 0.01, rel: 0, order_matters: true}
+  - id: q186
+    question: Which 3 clients have a medical loss ratio above 0.12 and the most claims paid?
+    domain: reserves
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [pmpm_monthly, clients_view]
+      metrics: [claims_paid_usd, medical_loss_ratio]
+      dimensions: [clients_view.client_name]
+      filters: [medical_loss_ratio > 0.12]
+      time_range: null
+      order_by: [claims_paid_usd desc]
+      limit: 3
+    golden_sql: SELECT c.client_name, SUM(p.claims_paid_usd) AS claims_paid_usd, SUM(p.claims_paid_usd) / NULLIF(SUM(p.premium_usd),
+      0) AS medical_loss_ratio FROM pmpm_monthly p JOIN clients_view c ON p.client_id = c.client_id GROUP BY c.client_name
+      HAVING SUM(p.claims_paid_usd) / NULLIF(SUM(p.premium_usd), 0) > 0.12 ORDER BY claims_paid_usd DESC, c.client_name LIMIT
+      3
+    tolerance: {abs: 0.01, rel: 0, order_matters: true}
+  - id: q187
+    question: What is the reserve loss ratio by state?
+    domain: reserves
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [reserves_pricing, clients_view]
+      metrics: [reserve_loss_ratio]
+      dimensions: [clients_view.state]
+      filters: []
+      time_range: null
+    golden_sql: SELECT c.state, SUM(r.claims_paid_usd) / NULLIF(SUM(r.reserves_billed_usd), 0) AS reserve_loss_ratio FROM
+      reserves_pricing r JOIN clients_view c ON r.client_id = c.client_id GROUP BY c.state ORDER BY c.state
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q188
+    question: How many clients ended June 2025 with a negative reserve balance?
+    domain: reserves
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [reserves_pricing]
+      metrics: [client_count]
+      dimensions: []
+      filters: [balance_usd < 0]
+      time_range: {column: month, start: '2025-06-01', end: '2025-06-30'}
+    golden_sql: SELECT COUNT(DISTINCT client_id) AS client_count FROM reserves_pricing WHERE month = DATE '2025-06-01'
+      AND balance_usd < 0
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q189
+    question: What share of ledger dollars came from manual transactions each month?
+    domain: reserves
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [ledger_view]
+      metrics: [manual_share]
+      dimensions: [month]
+      filters: []
+      time_range: null
+      order_by: [month]
+    golden_sql: SELECT CAST(date_trunc('month', effective_date) AS DATE) AS month, SUM(amount_usd) FILTER (WHERE source
+      = 'manual') / NULLIF(SUM(amount_usd), 0) AS manual_share FROM ledger_view GROUP BY 1 ORDER BY 1
+    tolerance: {abs: 0.0001, rel: 0, order_matters: true}
+  - id: q190
+    question: Which month had the highest claims per member per month?
+    domain: reserves
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [pmpm_monthly]
+      metrics: [overall_claims_pmpm]
+      dimensions: [month]
+      filters: []
+      time_range: null
+      order_by: [overall_claims_pmpm desc]
+      limit: 1
+    golden_sql: SELECT month, SUM(claims_paid_usd) / NULLIF(SUM(members), 0) AS overall_claims_pmpm FROM pmpm_monthly GROUP
+      BY month ORDER BY overall_claims_pmpm DESC NULLS LAST, month LIMIT 1
+    tolerance: {abs: 0.01, rel: 0, order_matters: true}
+  - id: q191
+    question: What is the medical loss ratio by client type?
+    domain: reserves
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [pmpm_monthly, clients_view]
+      metrics: [medical_loss_ratio]
+      dimensions: [clients_view.client_type]
+      filters: []
+      time_range: null
+    golden_sql: SELECT c.client_type, SUM(p.claims_paid_usd) / NULLIF(SUM(p.premium_usd), 0) AS medical_loss_ratio FROM
+      pmpm_monthly p JOIN clients_view c ON p.client_id = c.client_id GROUP BY c.client_type ORDER BY c.client_type
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q192
+    question: What is the approved amount on claims by priority?
+    domain: claims
+    difficulty: medium
+    template_id: by_dim|claims_view|approved_amount_usd|priority
+    golden_plan:
+      views: [claims_view]
+      metrics: [approved_amount_usd]
+      dimensions: [priority]
+      filters: []
+      time_range: null
+    golden_sql: SELECT priority, SUM(approved_usd) AS approved_amount_usd FROM claims_view GROUP BY priority ORDER BY priority
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q193
+    question: Which 3 states had the most admin fee revenue?
+    domain: billing
+    difficulty: medium
+    template_id: top_n|book_of_business|bob_admin_fee_usd|state|3
+    golden_plan:
+      views: [book_of_business]
+      metrics: [bob_admin_fee_usd]
+      dimensions: [state]
+      filters: []
+      time_range: null
+      order_by: [bob_admin_fee_usd desc]
+      limit: 3
+    golden_sql: SELECT state, SUM(admin_fee_usd) AS bob_admin_fee_usd FROM book_of_business GROUP BY state ORDER BY bob_admin_fee_usd
+      DESC NULLS LAST, state LIMIT 3
+    tolerance: {abs: 0.01, rel: 0, order_matters: true}
+  - id: q194
+    question: What is the average time to close a ticket by priority?
+    domain: support
+    difficulty: medium
+    template_id: by_dim|tickets_view_qs|avg_days_to_close_ticket|priority
+    golden_plan:
+      views: [tickets_view_qs]
+      metrics: [avg_days_to_close_ticket]
+      dimensions: [priority]
+      filters: []
+      time_range: null
+    golden_sql: SELECT priority, AVG(days_to_close) AS avg_days_to_close_ticket FROM tickets_view_qs GROUP BY priority
+      ORDER BY priority
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q195
+    question: What was the total claims paid from reserves each month?
+    domain: reserves
+    difficulty: medium
+    template_id: by_month|reserves_pricing|reserve_claims_paid_usd
+    golden_plan:
+      views: [reserves_pricing]
+      metrics: [reserve_claims_paid_usd]
+      dimensions: [month]
+      filters: []
+      time_range: null
+      order_by: [month]
+    golden_sql: SELECT CAST(date_trunc('month', month) AS DATE) AS month, SUM(claims_paid_usd) AS reserve_claims_paid_usd
+      FROM reserves_pricing GROUP BY 1 ORDER BY 1
+    tolerance: {abs: 0.01, rel: 0, order_matters: true}
+  - id: q196
+    question: For each ticket type, what share of all open tickets does it account for?
+    domain: support
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [tickets_view_qs]
+      metrics: [open_share]
+      dimensions: [ticket_type]
+      filters: [is_open]
+      time_range: null
+    golden_sql: SELECT ticket_type, COUNT(*) * 1.0 / SUM(COUNT(*)) OVER () AS open_share FROM tickets_view_qs WHERE is_open
+      GROUP BY ticket_type ORDER BY ticket_type
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q197
+    question: Which carrier has the highest broker fee per member month billed?
+    domain: billing
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [bills_view]
+      metrics: [broker_fee_pmpm]
+      dimensions: [carrier]
+      filters: []
+      time_range: null
+      order_by: [broker_fee_pmpm desc]
+      limit: 1
+    golden_sql: SELECT carrier, SUM(broker_fee_usd) / NULLIF(SUM(member_count), 0) AS broker_fee_pmpm FROM bills_view GROUP
+      BY carrier ORDER BY broker_fee_pmpm DESC NULLS LAST, carrier LIMIT 1
+    tolerance: {abs: 0.01, rel: 0, order_matters: true}
+  - id: q198
+    question: For each month, how do reserve charges on the bills compare with reserves billed in the reserve ledger?
+    domain: reserves
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [bills_view, reserves_pricing]
+      metrics: [reserve_charges_usd, reserves_billed_total_usd]
+      dimensions: [month]
+      filters: []
+      time_range: null
+      order_by: [month]
+    golden_sql: WITH b AS (SELECT billing_month AS month, SUM(reserve_charge_usd) AS reserve_charges_usd FROM bills_view
+      GROUP BY 1), r AS (SELECT month, SUM(reserves_billed_usd) AS reserves_billed_total_usd FROM reserves_pricing GROUP
+      BY 1) SELECT r.month, b.reserve_charges_usd, r.reserves_billed_total_usd FROM r LEFT JOIN b ON b.month = r.month
+      ORDER BY r.month
+    tolerance: {abs: 0.01, rel: 0, order_matters: true}
