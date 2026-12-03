@@ -126,6 +126,14 @@ writes one JSON line per question:
 - **Expected results are regenerated** whenever the data changes (`golden` depends on `data/warehouse`).
   Numbers are rounded to 6 decimals; dates are ISO strings.
 - Read them with `nsh_pipeline.semantic.golden.load_questions(path, split="test")`.
+- **Size: 198 questions**, 11 per domain × difficulty (66 easy / 66 medium / 66 hard) → about 119 dev,
+  40 validation, 39 test. Easy and many medium questions reuse the fine-tuning template shapes (with their
+  `template_id`); hard questions are hand-written joins, rankings, shares, window functions and CTEs.
+  One of them is the **monthly MLR report** (member months, premium, claims paid, both PMPMs and MLR per month).
+- Rules (tested): every stratum has dev, validation and test questions; no golden SQL uses a PHI column (the
+  LLM never sees `member_id`); every `template_id` names a real template; all SQL runs on the v1.1 and v2.0
+  warehouses with a non-empty result. Questions use 2025 dates so they work on both releases; client-type
+  questions only become informative with `data-v2.0` (`client_type` is empty in v1.x).
 
 Examples for day 1: `docs/examples/questions_sample.jsonl` (the 10 questions) and
 `docs/examples/finetune_sample.jsonl` (20 fine-tuning pairs), both from the small `data-v1.1` release.
