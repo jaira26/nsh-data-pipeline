@@ -13,16 +13,21 @@ import numpy as np
 from nsh_pipeline.config import load_params, reference_date, scale_settings
 from nsh_pipeline.generate.activity import make_claims, make_swipes, make_tickets
 from nsh_pipeline.generate.cards import make_cards
-from nsh_pipeline.generate.clients import make_clients
+from nsh_pipeline.generate.clients import assign_client_types, make_clients
 from nsh_pipeline.generate.common import make_generators
-from nsh_pipeline.generate.finance import make_bills, make_ledger, make_reserves
+from nsh_pipeline.generate.finance import make_bills, make_commissions, make_ledger, make_reserves
 from nsh_pipeline.generate.inject import inject_anomalies, skew_denials
 from nsh_pipeline.generate.people import make_people
 from nsh_pipeline.utils.io import write_jsonl
 
 logger = logging.getLogger(__name__)
 
-GENERATOR_VERSION = "1.1"
+GENERATOR_VERSION = "1.1"   # history_months unset: the plan-year window of data-v1.x (byte-identical)
+GENERATOR_VERSION_HISTORY = "2.0"  # history_months set: multi-year history, clientType, commissions
+
+
+def generator_version(params: dict) -> str:
+    return GENERATOR_VERSION_HISTORY if params.get("history_months") else GENERATOR_VERSION
 
 
 def build_collections(params: dict) -> tuple[dict[str, list[dict]], list[dict]]:
@@ -30,6 +35,10 @@ def build_collections(params: dict) -> tuple[dict[str, list[dict]], list[dict]]:
 
     Order matters: later collections build on earlier ones. Injections use a separate RNG,
     so enabling them changes only the injected records.
+
+    `history_months` (generator 2.0) spreads activity, bills and reserves over that many months before
+    the reference date, fills employer.clientType and adds the `commissions` collection. The 2.0
+    additions use their own RNG (seed + 2), so they never shift the main random stream.
     """
     reference = reference_date(params)
     scale = scale_settings(params)
@@ -38,17 +47,21 @@ def build_collections(params: dict) -> tuple[dict[str, list[dict]], list[dict]]:
     enabled = bool(inject.get("enabled"))
     inject_rng = np.random.default_rng(params["seed"] + 1)
     issues = []
+    history = params.get("history_months")
+    v2_rng = np.random.default_rng(params["seed"] + 2)
 
     clients = make_clients(rng, fake, scale["clients"], reference)
-    people = make_people(rng, fake, clients, reference, scale["max_members_per_client"])
-    swipes = make_swipes(rng, fake, clients, people, reference, params.get("denial_model"))
+    if history:
+        assign_client_types(v2_rng, clients)
+    people = make_people(rng, fake, clients, reference, scale["max_members_per_client"], history)
+    swipes = make_swipes(rng, fake, clients, people, reference, params.get("denial_model"), history)
     if enabled and inject.get("denial_skew"):
         skew = inject["denial_skew"]
         issues.append(skew_denials(inject_rng, swipes, clients, skew["state"], skew["rate"]))
-    tickets = make_tickets(rng, people, swipes, reference)
-    claims = make_claims(rng, clients, people, reference)
+    tickets = make_tickets(rng, people, swipes, reference, history)
+    claims = make_claims(rng, clients, people, reference, history)
     cards = make_cards(rng, clients, people, swipes, reference)
-    bills = make_bills(rng, clients, people, swipes, reference)
+    bills = make_bills(rng, clients, people, swipes, reference, history)
     reserves = make_reserves(rng, clients, bills, swipes)
     ledger = make_ledger(clients, people, swipes, claims)
     collections = {
@@ -62,6 +75,8 @@ def build_collections(params: dict) -> tuple[dict[str, list[dict]], list[dict]]:
         "reserves": reserves,
         "nse_transaction_daily_logs": ledger,
     }
+    if history:
+        collections["commissions"] = make_commissions(v2_rng, clients, bills)
     if enabled:
         issues += inject_anomalies(inject_rng, collections, inject, reference)
     return collections, issues
@@ -73,10 +88,11 @@ def generate_data(params: dict, out_dir) -> dict:
     collections, issues = build_collections(params)
     manifest = {
         "dataset": "nsh-synthetic",
-        "generator_version": GENERATOR_VERSION,
+        "generator_version": generator_version(params),
         "seed": params["seed"],
         "scale": params["scale"],
         "reference_date": str(reference_date(params)),
+        **({"history_months": params["history_months"]} if params.get("history_months") else {}),
         "files": {},
         "injected_issues": issues,
     }

@@ -137,3 +137,239 @@ terms:
     definition: The card processor; ledger entries with source wex are card transactions.
     kind: value
     maps_to: ledger_view.source = 'wex'
+  # --- final phase additions: commissions, client type and the remaining business vocabulary ---
+  - term: commission
+    synonyms: [carrier commission, commissions, commission income]
+    definition: Money NSH earns from (AR) or pays to brokers for (AP) a client's medical plan each month.
+    kind: view
+    maps_to: commissions_view
+  - term: commission revenue
+    synonyms: [commissions received, AR commission, carrier commission revenue]
+    definition: Commission received from carriers, including retro adjustments.
+    kind: metric
+    maps_to: commissions_view.commission_revenue_usd
+  - term: broker fees paid
+    synonyms: [broker payout, AP commission, broker commission paid]
+    definition: Broker fees NSH pays out on client plans.
+    kind: metric
+    maps_to: commissions_view.broker_fees_paid_usd
+  - term: net commission
+    synonyms: [commission margin, net commission income]
+    definition: Commission received minus broker fees paid.
+    kind: metric
+    maps_to: commissions_view.net_commission_usd
+  - term: retro adjustment
+    synonyms: [retroactive adjustment, commission adjustment, retro correction]
+    definition: A correction to an earlier month's commission (for example a late termination); can be negative.
+    kind: column
+    maps_to: commissions_view.is_adjustment
+  - term: accounts receivable
+    synonyms: [AR, receivable]
+    definition: Commission rows NSH receives from the carrier.
+    kind: value
+    maps_to: commissions_view.direction = 'AR'
+  - term: accounts payable
+    synonyms: [AP, payable]
+    definition: Commission rows NSH pays out (broker fees).
+    kind: value
+    maps_to: commissions_view.direction = 'AP'
+  - term: client type
+    synonyms: [funding type, funding arrangement, plan funding]
+    definition: How the client's health plan is funded (self-funded, level-funded or fully insured).
+    kind: column
+    maps_to: clients_view.client_type
+  - term: self-funded
+    synonyms: [self funded, self-insured, ASO]
+    definition: The employer pays claims itself; NSH administers the plan.
+    kind: value
+    maps_to: clients_view.client_type = 'Self-Funded'
+  - term: level-funded
+    synonyms: [level funded]
+    definition: The employer pays a fixed monthly amount with a stop-loss backstop; reserves cover claims.
+    kind: value
+    maps_to: clients_view.client_type = 'Level-Funded'
+  - term: fully insured
+    synonyms: [fully-insured, insured plan]
+    definition: The carrier carries the claims risk for a fixed premium.
+    kind: value
+    maps_to: clients_view.client_type = 'Fully Insured'
+  - term: client
+    synonyms: [employer, group, account, customer]
+    definition: An employer that buys benefits administration from NSH.
+    kind: view
+    maps_to: clients_view
+  - term: active client
+    synonyms: [active employer, active group, live client]
+    definition: Number of clients whose status is Active.
+    kind: metric
+    maps_to: clients_view.active_client_count
+  - term: renewal month
+    synonyms: [renewal, plan renewal date]
+    definition: Month the client's plan year renews.
+    kind: column
+    maps_to: clients_view.renewal_month
+  - term: member
+    synonyms: [employee, participant, enrollee]
+    definition: A person covered through a client (pseudonymous member key; names and SSNs are never exposed).
+    kind: view
+    maps_to: members_view
+  - term: VIP member
+    synonyms: [VIP, priority member]
+    definition: Number of members flagged for priority handling.
+    kind: metric
+    maps_to: members_view.vip_member_count
+  - term: age band
+    synonyms: [age group, age bracket]
+    definition: Member age grouped into bands; exact birth dates are not exposed.
+    kind: column
+    maps_to: members_view.age_band
+  - term: enrollment
+    synonyms: [benefit enrollment, plan enrollment, election]
+    definition: A member's enrollment in a benefit plan.
+    kind: view
+    maps_to: member_benefits_view
+  - term: employee only
+    synonyms: [EE, single coverage]
+    definition: Coverage tier covering only the employee.
+    kind: value
+    maps_to: member_benefits_view.coverage_tier = 'EE'
+  - term: family coverage
+    synonyms: [EF, employee plus family]
+    definition: Coverage tier covering the employee and family.
+    kind: value
+    maps_to: member_benefits_view.coverage_tier = 'EF'
+  - term: monthly premium
+    synonyms: [premium, contribution]
+    definition: Total monthly premium of enrollments.
+    kind: metric
+    maps_to: member_benefits_view.total_monthly_premium_usd
+  - term: denied swipe
+    synonyms: [declined swipe, rejected card transaction, denial]
+    definition: Swipe whose status is Denied.
+    kind: value
+    maps_to: swipes_view.status = 'Denied'
+  - term: pended swipe
+    synonyms: [pending swipe, on hold swipe]
+    definition: Swipe waiting for a decision.
+    kind: value
+    maps_to: swipes_view.status = 'Pended'
+  - term: denied amount
+    synonyms: [amount denied, denied dollars]
+    definition: Dollars of swipes that were not paid.
+    kind: metric
+    maps_to: swipes_view.denied_amount_usd
+  - term: service category
+    synonyms: [expense type, category of service]
+    definition: Kind of expense (Medical, Dental, Vision, Drugs & Medicine).
+    kind: column
+    maps_to: swipes_view.service_category
+  - term: date of service
+    synonyms: [service date, DOS]
+    definition: Day the expense happened.
+    kind: column
+    maps_to: swipes_view.service_date
+  - term: average swipe
+    synonyms: [average transaction amount, mean swipe amount]
+    definition: Average swipe amount in dollars.
+    kind: metric
+    maps_to: swipes_view.avg_swipe_amount_usd
+  - term: open claim
+    synonyms: [pending claim, unresolved claim, outstanding claim]
+    definition: Manual claim that is not closed yet.
+    kind: column
+    maps_to: claims_view.is_open
+  - term: claim turnaround
+    synonyms: [days to close, claim processing time, time to resolve a claim]
+    definition: Average days from claim creation to close.
+    kind: metric
+    maps_to: claims_view.avg_days_to_close
+  - term: high dollar claim
+    synonyms: [large claim, high-dollar]
+    definition: Claim routed to the high-dollar escalation path.
+    kind: value
+    maps_to: claims_view.escalation = 'High Dollar'
+  - term: potential duplicate
+    synonyms: [duplicate claim, possible duplicate]
+    definition: Claim flagged as a possible duplicate submission.
+    kind: value
+    maps_to: claims_view.escalation = 'Potential Duplicate'
+  - term: claim denial rate
+    synonyms: [claim rejection rate, share of claims denied]
+    definition: Share of manual claims that were denied.
+    kind: metric
+    maps_to: claims_view.claim_denial_rate
+  - term: aging bucket
+    synonyms: [claim age, days outstanding, aging]
+    definition: Open claims grouped by days since creation (0-30, 31-60, 61-90, 90+).
+    kind: column
+    maps_to: claims_aging.aging_bucket
+  - term: ticket
+    synonyms: [support ticket, case, service request]
+    definition: A member or client support case.
+    kind: metric
+    maps_to: tickets_view_qs.ticket_count
+  - term: open ticket
+    synonyms: [unresolved ticket, pending ticket]
+    definition: Number of tickets that are not closed.
+    kind: metric
+    maps_to: tickets_view_qs.open_ticket_count
+  - term: SLA breach rate
+    synonyms: [late ticket rate, share of tickets over SLA]
+    definition: Share of tickets that missed their SLA.
+    kind: metric
+    maps_to: tickets_view_qs.sla_breach_rate
+  - term: waiting on member
+    synonyms: [awaiting member, member action needed]
+    definition: Ticket status while NSH waits for the member.
+    kind: value
+    maps_to: tickets_view_qs.status = 'Waiting on Member'
+  - term: bill
+    synonyms: [invoice, monthly bill, billing]
+    definition: Monthly invoice lines per client and member.
+    kind: view
+    maps_to: bills_view
+  - term: total billed
+    synonyms: [amount invoiced, billed amount, invoice total]
+    definition: Premium plus admin fee, reserve charge and broker fee.
+    kind: metric
+    maps_to: bills_view.total_billed
+  - term: premium billed
+    synonyms: [premium revenue, billed premium]
+    definition: Premium dollars on the monthly bills.
+    kind: metric
+    maps_to: bills_view.premium_billed_usd
+  - term: broker fee
+    synonyms: [broker fees billed, broker charge]
+    definition: Broker fee billed to the client on the monthly bill.
+    kind: metric
+    maps_to: bills_view.broker_fees_usd
+  - term: reserve charge
+    synonyms: [reserve contribution, reserves billed on the bill]
+    definition: Amount billed into the client's claims reserve.
+    kind: metric
+    maps_to: bills_view.reserve_charges_usd
+  - term: reserve balance
+    synonyms: [reserve fund balance, claims reserve]
+    definition: Average month-end balance of the client's claims reserve.
+    kind: metric
+    maps_to: reserves_pricing.avg_reserve_balance_usd
+  - term: reserve loss ratio
+    synonyms: [claims to reserves ratio, reserve utilisation]
+    definition: Claims paid from reserves divided by reserves billed.
+    kind: metric
+    maps_to: reserves_pricing.reserve_loss_ratio
+  - term: PMPM
+    synonyms: [per member per month]
+    definition: Dollars divided by member months.
+    kind: metric
+    maps_to: pmpm_monthly.overall_premium_pmpm
+  - term: ledger
+    synonyms: [transaction log, account ledger, benefit account ledger]
+    definition: Benefit-account ledger transactions.
+    kind: view
+    maps_to: ledger_view
+  - term: manual transaction
+    synonyms: [manual entry, manual reimbursement]
+    definition: Ledger entry entered by hand rather than by card.
+    kind: value
+    maps_to: ledger_view.source = 'manual'

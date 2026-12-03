@@ -70,6 +70,39 @@ the two non-client orgs.
 **Internal consistency (tested):** reserves roll forward (previous + billed − paid); reserves billed = bill reserve
 charges; ledger cents = swipe payments; every ledger `employerCode` maps to a client.
 
+## Generator 2.0: multi-year history (`history_months`, release `data-v2.0`)
+Set `history_months: 36` in `params.yaml` to generate 2.0 data. Leaving it unset keeps generator 1.1, which is
+byte-identical to `data-v1.1` (tested), so CI and older runs are unaffected until params switch to v2.0.
+
+| Change | 1.1 (unset) | 2.0 (`history_months: 36`) |
+|---|---|---|
+| Window | plan year (Jan 1 → reference date) | 36 months: 2022-07-01 → 2025-06-15 |
+| Swipes | ~6 months per member | Poisson, 0.7 per active member-month |
+| Tickets / claims | one Bernoulli draw | Poisson, scaled by active months in the window |
+| As-of date | — | no claim created or closed after `reference_date`; a close after it → `In Progress`, `closedAt` null |
+| `employer.clientType` | absent | Self-Funded 55% / Level-Funded 35% / Fully Insured 10% (NS Demo, NSAI: Self-Funded) |
+| `commissions.jsonl` | absent | per bill × medical plan: AR (2–6% of carrier premium, PMPM), AP (broker fee × enrollees), plus a retro adjustment on some bills |
+| `manifest.json` | — | adds `history_months`; generator version `2.0` |
+
+The 2.0 fields use their own RNG (seed + 2), so they never shift the 1.1 draws.
+
+| 2.0 rows | `small` | `full` |
+|---|---|---|
+| clients (applications) | 62 | 607 |
+| people | 1,377 | 15,940 |
+| swipes | 16,584 | 210,326 |
+| tickets | 744 | 9,048 |
+| claims | 241 | 3,063 |
+| bills / reserves | 1,914 | 19,044 |
+| commissions | 6,947 | 70,550 |
+
+`full` generates in ~20 s. Members are employees only (~16k); dependents are not modelled as separate people,
+so the scoping plan's ~48k covered lives correspond to employees × coverage tier, not to rows.
+
+Preprocessing turns `commissions.jsonl` into `data/processed/commissions.parquet` (strict pandera schema); the
+table is optional, so v1.x data gets no new table and validation reports it as `skipped`. The warehouse always
+has `commissions_view` (empty for v1.x).
+
 ## Injected data issues (for validation and bias evidence)
 Set `inject_issues.enabled: true` (in a copy of `params.yaml`). A separate RNG (seed + 1) is used, so only the
 injected records change. Every injected record id is listed in `manifest.json → injected_issues`: the answer key.

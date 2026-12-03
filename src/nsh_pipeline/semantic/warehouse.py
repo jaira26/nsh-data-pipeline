@@ -30,7 +30,17 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_PATH = Path("data/warehouse/arp.duckdb")
 
-TABLES = ("clients", "members", "member_benefits", "swipes", "claims", "tickets", "bill_lines", "reserves", "ledger")
+TABLES = ("clients", "members", "member_benefits", "swipes", "claims", "tickets", "bill_lines", "reserves", "ledger",
+          "commissions")
+
+# Tables only generator 2.0+ releases have. Missing Parquet -> an empty base table with this layout, so the
+# governed views (and the semantic layer) are the same for every data release.
+OPTIONAL_TABLES = {
+    "commissions": """
+        commission_id VARCHAR, bill_id VARCHAR, client_id VARCHAR, commission_month DATE, plan_name VARCHAR,
+        carrier VARCHAR, benefit_type VARCHAR, direction VARCHAR, calculated_by VARCHAR, rate_type VARCHAR,
+        rate DOUBLE, amount_usd DOUBLE, enrollment_count BIGINT, carrier_premium_usd DOUBLE, is_adjustment BOOLEAN""",
+}
 
 # Date columns per table (timezone-aware in Parquet -> plain DATE in the warehouse).
 DATE_COLUMNS = {
@@ -43,6 +53,7 @@ DATE_COLUMNS = {
     "bill_lines": ["billing_month"],
     "reserves": ["month"],
     "ledger": ["effective_date"],
+    "commissions": ["commission_month"],
 }
 
 # The event date that decides whether a row exists by the end of a --through month.
@@ -53,6 +64,7 @@ EVENT_DATE = {
     "bill_lines": "billing_month",
     "reserves": "month",
     "ledger": "effective_date",
+    "commissions": "commission_month",
 }
 
 # A close after the cut-off had not happened yet at the cut-off: the item is still open.
@@ -114,6 +126,11 @@ def governed_view_sql(as_of: date) -> dict[str, str]:
         "ledger_view": f"""
             SELECT txn_id, client_id, member_id, source, amount_usd, effective_date, status
             FROM base.ledger WHERE client_id IN ({ACTIVE_CLIENTS})""",
+        "commissions_view": f"""
+            SELECT commission_id, bill_id, client_id, commission_month, plan_name, carrier, benefit_type,
+                   direction, calculated_by, rate_type, rate, amount_usd, CAST(enrollment_count AS BIGINT)
+                   AS enrollment_count, carrier_premium_usd, is_adjustment
+            FROM base.commissions WHERE client_id IN ({ACTIVE_CLIENTS})""",
         # --- derived governed views (the phase-1 feature tables that were never merged) ---
         "book_of_business": """
             SELECT c.client_id, c.name AS client_name, c.state, c.group_size_bucket, c.status AS client_status,
@@ -207,6 +224,10 @@ def build_warehouse(processed_dir, out_path=DEFAULT_PATH, *, reference_date: dat
         con.execute("CREATE SCHEMA meta")
         rows = {}
         for name in TABLES:
+            if name in OPTIONAL_TABLES and not (Path(processed_dir) / f"{name}.parquet").exists():
+                con.execute(f"CREATE TABLE base.{name} ({OPTIONAL_TABLES[name]})")
+                rows[f"base.{name}"] = 0
+                continue
             df = load_table(processed_dir, name, cutoff)
             con.register("_frame", df)
             casts = ", ".join(f"CAST({c} AS DATE) AS {c}" for c in DATE_COLUMNS.get(name, []))

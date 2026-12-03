@@ -25,7 +25,13 @@ columns:
     phi: false
     dimension: true
     label: state
-  - {name: client_type, type: VARCHAR, description: Client type (not yet populated in the source data), phi: false}
+  - name: client_type
+    type: VARCHAR
+    description: Funding arrangement of the client's health plan (generator 2.0+; empty in data-v1.x)
+    enum: [Fully Insured, Level-Funded, Self-Funded]
+    phi: false
+    dimension: true
+    label: client type
   - name: client_status
     type: VARCHAR
     description: Lifecycle status of the client

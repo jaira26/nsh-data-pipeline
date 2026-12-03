@@ -41,3 +41,31 @@ def money_str(amount: float) -> str:
 def random_date(rng, start: date, end: date) -> date:
     """Uniform random date between `start` and `end` inclusive."""
     return start + timedelta(days=int(rng.integers(0, (end - start).days + 1)))
+
+
+def window_start(reference: date, history_months: int | None = None) -> date:
+    """First day of member activity.
+
+    None (generator 1.x): the plan year, i.e. 1 January of the reference year.
+    An int (generator 2.x): the first day of the month `history_months - 1` months before the reference
+    month, so the window holds exactly `history_months` calendar months (36 -> July 2022 .. June 2025).
+    """
+    if history_months is None:
+        return date(reference.year, 1, 1)
+    index = reference.year * 12 + reference.month - 1 - (history_months - 1)
+    return date(index // 12, index % 12 + 1, 1)
+
+
+def month_starts(start: date, end: date) -> list[date]:
+    """First day of every month from `start`'s month to `end`'s month, inclusive."""
+    months, year, month = [], start.year, start.month
+    while (year, month) <= (end.year, end.month):
+        months.append(date(year, month, 1))
+        year, month = year + month // 12, month % 12 + 1
+    return months
+
+
+def active_months(start: date, end: date) -> float:
+    """Length of start..end in months (30.44-day months), at least one day."""
+    return max((end - start).days + 1, 1) / 30.44
+

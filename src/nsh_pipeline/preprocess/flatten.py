@@ -230,6 +230,12 @@ RESERVE_COLUMNS = [
 LEDGER_COLUMNS = [
     "txn_id", "client_id", "member_id", "source", "amount_usd", "effective_date", "status",
 ]
+COMMISSION_COLUMNS = [
+    "commission_id", "bill_id", "client_id", "commission_month", "plan_name", "carrier", "benefit_type",
+    "direction", "calculated_by", "rate_type", "rate", "amount_usd", "enrollment_count",
+    "carrier_premium_usd", "is_adjustment",
+]
+COMMISSION_MONEY_UNITS = {"amount": "dollars", "carrierPremium": "dollars"}  # contract: plain Number dollars
 
 MEMBER_BENEFIT_MONEY_UNITS = {"premium": "dollars"}  # people.Benefits[].Premium (NSH to confirm unit)
 BILL_LINE_MONEY_UNITS = {
@@ -350,3 +356,30 @@ def clean_ledger(logs: list[dict], clients: pd.DataFrame, excluded_ids=EXCLUDED_
         "effectiveDate": "effective_date",
     })
     return df[LEDGER_COLUMNS]
+
+
+def clean_commissions(commissions: list[dict], excluded_ids=EXCLUDED_ORG_IDS) -> pd.DataFrame:
+    """One row per commission (client plan x month x AR/AP, plus retro adjustments); year + month -> a date.
+
+    Generator 2.0 and later only; data-v1.x has no `commissions` collection.
+    """
+    df = _frame(commissions, [
+        "_id", "bill", "client", "year", "month", "clientBenefit", "carrier", "benefitType", "direction",
+        "calculatedBy", "rateType", "rate", "amount", "enrollmentCount", "carrierPremium", "isAdjustment",
+    ])
+    df = drop_excluded(df, "client", excluded_ids)
+    df = normalize_money(df, COMMISSION_MONEY_UNITS)
+    year = pd.to_numeric(df["year"], errors="coerce").astype("Int64").astype(str)
+    month = pd.to_numeric(df["month"], errors="coerce").astype("Int64").astype(str).str.zfill(2)
+    df["commission_month"] = to_utc(year + "-" + month, "ym")
+    df["rate"] = pd.to_numeric(df["rate"], errors="coerce").astype(float)
+    df["enrollmentCount"] = pd.to_numeric(df["enrollmentCount"], errors="coerce").astype("Int64")
+    df["isAdjustment"] = df["isAdjustment"].fillna(False).astype(bool)
+    df = df.rename(columns={
+        "_id": "commission_id", "bill": "bill_id", "client": "client_id", "clientBenefit": "plan_name",
+        "benefitType": "benefit_type", "calculatedBy": "calculated_by", "rateType": "rate_type",
+        "amount_usd": "amount_usd", "enrollmentCount": "enrollment_count",
+        "carrierPremium_usd": "carrier_premium_usd", "isAdjustment": "is_adjustment",
+    })
+    return df[COMMISSION_COLUMNS].reset_index(drop=True)
+

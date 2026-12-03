@@ -36,7 +36,7 @@ from nsh_pipeline.validation.common import (
 from nsh_pipeline.validation.drift import run_drift
 from nsh_pipeline.validation.schemas import failed_tables, validate_frame
 from nsh_pipeline.validation.schemas.features import FEATURE_SCHEMAS
-from nsh_pipeline.validation.schemas.processed import PROCESSED_SCHEMAS
+from nsh_pipeline.validation.schemas.processed import OPTIONAL_TABLES, PROCESSED_SCHEMAS
 from nsh_pipeline.validation.schemas.raw import RAW_SCHEMAS, check_files, raw_frame
 from nsh_pipeline.validation.stats import compute_stats, read_stats, write_stats
 
@@ -105,7 +105,9 @@ def run_schema(processed_dir, params: dict, report_dir="reports", features_dir="
     tables = load_tables(processed_dir)
     processed = []
     for name, schema in PROCESSED_SCHEMAS.items():
-        if name not in tables:
+        if name not in tables and name in OPTIONAL_TABLES:
+            processed.append({"table": name, "status": "skipped", "rows": 0, "errors": []})
+        elif name not in tables:
             processed.append({"table": name, "status": "failed", "rows": 0, "errors": [
                 {"column": None, "check": "exists", "count": 1,
                  "failure_cases": [f"{name}.parquet not found in {processed_dir}"]}]})

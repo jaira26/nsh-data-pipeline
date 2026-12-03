@@ -7,7 +7,7 @@ the questions it is graded on.
 data/processed/*.parquet
    │  dvc repro build_warehouse      python -m nsh_pipeline.semantic.warehouse [--through YYYY-MM]
    ▼
-data/warehouse/arp.duckdb            base.* (tables)   meta.build_info   main.* = 13 governed views
+data/warehouse/arp.duckdb            base.* (tables)   meta.build_info   main.* = 14 governed views
    │                                  ▲
    │  semantic_layer/*.yaml  ─────────┘ describes every governed view (tested: YAML ↔ database)
    │
@@ -53,10 +53,12 @@ dvc repro build_warehouse golden finetune_data
 | `reserves_pricing` | client × month | reserves |
 | `pmpm_monthly` | client × month | reserves |
 | `ledger_view` | ledger transaction | reserves |
+| `commissions_view` | client plan x month x AR/AP (+ adjustments) | billing |
 
 `book_of_business`, `pmpm_monthly`, `substantiation_rate` and `claims_aging` are the phase-1 feature tables
-that were never merged, now built as governed views. Still to add: `commissions_view` (with the commissions
-collection) and `swipe_risk` (when the denial-model scoring lands).
+that were never merged, now built as governed views. `commissions_view` comes from the generator 2.0
+`commissions` collection; with v1.x data its base table is created empty, so the views are the same for every
+release. Still to add: `swipe_risk` (when the denial-model scoring lands).
 
 ## Semantic layer (`semantic_layer/*.yaml`)
 
@@ -87,7 +89,7 @@ Python interface (`nsh_pipeline.semantic.layer`):
 
 ```python
 layer = load_semantic_layer()
-layer.views()                    # 13 view names
+layer.views()                    # 14 view names
 layer.columns("swipes_view")     # Column(name, type, description, phi, unit, enum, dimension, label)
 layer.metrics()                  # Metric(name, view, sql, label, description, unit)
 layer.glossary()                 # Term(term, definition, kind, maps_to, synonyms)
@@ -95,7 +97,7 @@ layer.phi_columns()              # {view: (column, ...)} for the validator
 layer.schema_context(views)      # PHI-free schema text for the prompt
 ```
 
-Today: 13 views, 58 metrics, 27 glossary terms. Target: all views, ~60 metrics, 74 terms.
+Today: 14 views, 62 metrics, 74 glossary terms (`swipe_risk` follows with the denial-model scoring).
 
 Tests (`tests/semantic/test_layer.py`): every governed view has exactly one YAML; column names and types match
 `DESCRIBE`; every metric runs; database values are inside each enum; tenant and time columns exist;
