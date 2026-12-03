@@ -1,0 +1,51 @@
+view: tickets_view_qs
+domain: support
+description: Member support tickets (customer support, claims, advocacy), one row per ticket.
+grain: one row per ticket
+tenant_column: client_id
+time_column: created_date
+columns:
+  - {name: ticket_number, type: VARCHAR, description: Ticket identifier, phi: false}
+  - {name: member_id, type: VARCHAR, description: Member (pseudonymous key), phi: true}
+  - {name: client_id, type: VARCHAR, description: Employer, phi: false}
+  - name: ticket_type
+    type: VARCHAR
+    description: Ticket type
+    enum: [Claim, Customer Support, General Questions, Member Advocacy, Technical Support]
+    phi: false
+    dimension: true
+    label: ticket type
+  - {name: category, type: VARCHAR, description: Ticket category (Substantiation for receipt requests),
+     enum: [Substantiation], phi: false}
+  - name: status
+    type: VARCHAR
+    description: Ticket status
+    enum: [Closed, In Progress, New, On Hold, Waiting on Member]
+    phi: false
+    dimension: true
+    label: ticket status
+  - name: priority
+    type: VARCHAR
+    description: Priority
+    enum: [High, Low, Medium]
+    phi: false
+    dimension: true
+    label: priority
+  - {name: is_vip, type: BOOLEAN, description: Ticket from a VIP member, phi: false}
+  - {name: created_date, type: DATE, description: Date the ticket was opened, phi: false}
+  - {name: closed_date, type: DATE, description: Date the ticket was closed (null = open), phi: false}
+  - {name: is_open, type: BOOLEAN, description: Ticket not closed yet, phi: false}
+  - {name: days_to_close, type: BIGINT, unit: days, description: Days from opened to closed (null = open), phi: false}
+  - {name: sla_breached, type: BOOLEAN, description: Response SLA was missed, phi: false}
+joins:
+  - {view: clients_view, condition: tickets_view_qs.client_id = clients_view.client_id, relationship: many_to_one}
+metrics:
+  - {name: ticket_count, label: number of tickets, sql: "COUNT(*)", description: Number of tickets}
+  - {name: open_ticket_count, label: number of open tickets, sql: "COUNT(*) FILTER (WHERE is_open)",
+     description: Tickets not closed}
+  - {name: sla_breach_rate, label: SLA breach rate, sql: "AVG(CASE WHEN sla_breached THEN 1.0 ELSE 0.0 END)",
+     unit: ratio, description: "Share of tickets that missed the SLA (0-1)"}
+  - {name: avg_days_to_close_ticket, label: average days to close a ticket, sql: "AVG(days_to_close)", unit: days,
+     description: Average days from open to close, closed tickets only}
+  - {name: vip_ticket_count, label: number of VIP tickets, sql: "COUNT(*) FILTER (WHERE is_vip)",
+     description: Tickets from VIP members}

@@ -1,0 +1,53 @@
+view: book_of_business
+domain: billing
+description: >
+  NSH's book of business: what each client was billed each month, with client attributes. The
+  standard view for revenue and enrollment questions by client, state or group size.
+grain: one row per client per billing month
+tenant_column: client_id
+time_column: billing_month
+columns:
+  - {name: client_id, type: VARCHAR, description: Employer, phi: false}
+  - {name: client_name, type: VARCHAR, description: Employer name, phi: false}
+  - name: state
+    type: VARCHAR
+    description: Employer state
+    enum: [AZ, CA, CO, ID, NV, NY, OR, TX, UT, WA]
+    phi: false
+    dimension: true
+    label: state
+  - name: group_size_bucket
+    type: VARCHAR
+    description: Group size band
+    enum: [1-9, 10-24, 25-49, 50-99, 100-249, 250+]
+    phi: false
+    dimension: true
+    label: group size
+  - name: client_status
+    type: VARCHAR
+    description: Client lifecycle status
+    enum: [Active, Implementation, Run Out, Terminated]
+    phi: false
+    dimension: true
+    label: client status
+  - {name: billing_month, type: DATE, description: First day of the billing month, phi: false,
+     dimension: true, label: billing month}
+  - {name: enrolled_members, type: BIGINT, description: Members billed that month, phi: false}
+  - {name: premium_usd, type: DOUBLE, unit: USD, description: Premium billed, phi: false}
+  - {name: admin_fee_usd, type: DOUBLE, unit: USD, description: Admin fees billed, phi: false}
+  - {name: reserve_charge_usd, type: DOUBLE, unit: USD, description: Reserve charges billed, phi: false}
+  - {name: broker_fee_usd, type: DOUBLE, unit: USD, description: Broker fees billed, phi: false}
+  - {name: total_billed_usd, type: DOUBLE, unit: USD, description: Total billed, phi: false}
+joins:
+  - {view: clients_view, condition: book_of_business.client_id = clients_view.client_id, relationship: many_to_one}
+metrics:
+  - {name: bob_total_billed_usd, label: total revenue billed, sql: "SUM(total_billed_usd)", unit: USD,
+     description: Total billed across the book}
+  - {name: bob_premium_usd, label: total premium in the book, sql: "SUM(premium_usd)", unit: USD,
+     description: Premium across the book}
+  - {name: bob_admin_fee_usd, label: total admin fee revenue, sql: "SUM(admin_fee_usd)", unit: USD,
+     description: Admin fee revenue}
+  - {name: bob_member_months, label: member months, sql: "SUM(enrolled_members)",
+     description: Sum of members billed per month (member months)}
+  - {name: bob_client_count, label: number of billed clients, sql: "COUNT(DISTINCT client_id)",
+     description: Clients billed in the period}

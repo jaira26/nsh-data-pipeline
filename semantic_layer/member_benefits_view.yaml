@@ -1,0 +1,42 @@
+view: member_benefits_view
+domain: eligibility
+description: Benefit enrollments (medical plans), one row per member enrollment.
+grain: one row per member enrollment
+tenant_column: client_id
+time_column: effective_date
+monthly_questions: false   # the date is not an activity date: no 'in <month>' questions
+columns:
+  - {name: member_id, type: VARCHAR, description: Member (pseudonymous key), phi: true}
+  - {name: client_id, type: VARCHAR, description: Employer, phi: false}
+  - {name: benefit_type, type: VARCHAR, description: Benefit type, enum: [Medical], phi: false}
+  - name: carrier
+    type: VARCHAR
+    description: Insurance carrier
+    enum: [Aetna, Anthem, BCBS, BSC, Cigna]
+    phi: false
+    dimension: true
+    label: carrier
+  - {name: plan_name, type: VARCHAR, description: "Plan name, e.g. NSW Aetna 5000/10000 (deductible single/family)",
+     phi: false}
+  - name: coverage_tier
+    type: VARCHAR
+    description: "Coverage tier: EE employee only, ES + spouse, EC + children, EF family"
+    enum: [EC, EE, EF, ES]
+    phi: false
+    dimension: true
+    label: coverage tier
+  - {name: effective_date, type: DATE, description: Coverage start, phi: false}
+  - {name: term_date, type: DATE, description: Coverage end (null = active), phi: false}
+  - {name: is_cobra, type: BOOLEAN, description: COBRA continuation coverage, phi: false}
+  - {name: premium_usd, type: DOUBLE, unit: USD, description: Monthly premium, phi: false}
+joins:
+  - {view: clients_view, condition: member_benefits_view.client_id = clients_view.client_id, relationship: many_to_one}
+  - {view: members_view, condition: member_benefits_view.member_id = members_view.member_id, relationship: many_to_one}
+metrics:
+  - {name: enrollment_count, label: number of enrollments, sql: "COUNT(*)", description: Number of enrollments}
+  - {name: avg_monthly_premium_usd, label: average monthly premium, sql: "AVG(premium_usd)", unit: USD,
+     description: Average monthly premium per enrollment}
+  - {name: total_monthly_premium_usd, label: total monthly premium, sql: "SUM(premium_usd)", unit: USD,
+     description: Sum of monthly premiums}
+  - {name: cobra_enrollment_count, label: number of COBRA enrollments, sql: "COUNT(*) FILTER (WHERE is_cobra)",
+     description: COBRA enrollments}

@@ -1,0 +1,27 @@
+view: claims_aging
+domain: claims
+description: >
+  Open claims by age as of the warehouse as-of date, per client and aging bucket (days since the claim
+  was opened).
+grain: one row per client per aging bucket (open claims only)
+tenant_column: client_id
+time_column: null
+columns:
+  - {name: client_id, type: VARCHAR, description: Employer, phi: false}
+  - name: aging_bucket
+    type: VARCHAR
+    description: Days open
+    enum: [0-30, 31-60, 61-90, 90+]
+    phi: false
+    dimension: true
+    label: aging bucket
+  - {name: open_claims, type: BIGINT, description: Open claims in the bucket, phi: false}
+  - {name: requested_usd, type: DOUBLE, unit: USD, description: Amount requested on those claims, phi: false}
+  - {name: as_of_date, type: DATE, description: Date the age is measured at, phi: false}
+joins:
+  - {view: clients_view, condition: claims_aging.client_id = clients_view.client_id, relationship: many_to_one}
+metrics:
+  - {name: aged_open_claims, label: number of open claims by age, sql: "SUM(open_claims)",
+     description: Open claims}
+  - {name: aged_requested_usd, label: amount pending on open claims, sql: "SUM(requested_usd)", unit: USD,
+     description: Requested amount on open claims}

@@ -1,0 +1,173 @@
+# Evaluation questions (hand-written source). `dvc repro golden` runs every golden_sql on the warehouse,
+# assigns the dev / validation / test split (60/20/20, stratified by domain x difficulty) and writes
+# evals/questions.jsonl with the expected result. Never edit evals/questions.jsonl by hand.
+#
+# domain:      cards | eligibility | claims | support | billing | reserves | risk
+# difficulty:  easy (one view, one aggregate) | medium (group by / filter / time) | hard (join, ranking, ratio)
+# template_id: the finetune_data template this question matches (null = hand-written shape). Fine-tuning pairs
+#              with the template_id, SQL or result of a TEST question are dropped (no leakage).
+# golden_plan: what the engine's intent should contain; plan accuracy compares against it.
+# tolerance:   abs / rel for numbers; order_matters when the question asks for a ranking or an order.
+questions:
+  - id: q001
+    question: How many card swipes were there in total?
+    domain: cards
+    difficulty: easy
+    template_id: overall|swipes_view|swipe_count
+    golden_plan:
+      views: [swipes_view]
+      metrics: [swipe_count]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT COUNT(*) AS swipe_count FROM swipes_view
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+
+  - id: q002
+    question: What is the swipe denial rate for each service category?
+    domain: cards
+    difficulty: medium
+    template_id: by_dim|swipes_view|denial_rate|service_category
+    golden_plan:
+      views: [swipes_view]
+      metrics: [denial_rate]
+      dimensions: [service_category]
+      filters: []
+      time_range: null
+    golden_sql: >
+      SELECT service_category, AVG(CASE WHEN status = 'Denied' THEN 1.0 ELSE 0.0 END) AS denial_rate
+      FROM swipes_view GROUP BY service_category ORDER BY service_category
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+
+  - id: q003
+    question: Which 5 states had the highest swipe denial rate in the second quarter of 2025?
+    domain: cards
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [swipes_view, clients_view]
+      metrics: [denial_rate]
+      dimensions: [clients_view.state]
+      filters: []
+      time_range: {column: service_date, start: "2025-04-01", end: "2025-06-30"}
+      order_by: [denial_rate desc]
+      limit: 5
+    golden_sql: >
+      SELECT c.state, AVG(CASE WHEN s.status = 'Denied' THEN 1.0 ELSE 0.0 END) AS denial_rate
+      FROM swipes_view s JOIN clients_view c ON s.client_id = c.client_id
+      WHERE s.service_date >= DATE '2025-04-01' AND s.service_date < DATE '2025-07-01'
+      GROUP BY c.state ORDER BY denial_rate DESC, c.state LIMIT 5
+    tolerance: {abs: 0.0001, rel: 0, order_matters: true}
+
+  - id: q004
+    question: How many active clients do we have?
+    domain: eligibility
+    difficulty: easy
+    template_id: overall|clients_view|active_client_count
+    golden_plan:
+      views: [clients_view]
+      metrics: [active_client_count]
+      dimensions: []
+      filters: ["client_status = 'Active'"]
+      time_range: null
+    golden_sql: SELECT COUNT(*) FILTER (WHERE client_status = 'Active') AS active_client_count FROM clients_view
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+
+  - id: q005
+    question: How many enrolled members are there in each coverage tier?
+    domain: eligibility
+    difficulty: medium
+    template_id: by_dim|members_view|enrolled_member_count|coverage_tier
+    golden_plan:
+      views: [members_view]
+      metrics: [enrolled_member_count]
+      dimensions: [coverage_tier]
+      filters: ["employee_status IN ('Enrolled', 'COBRA Enrolled')"]
+      time_range: null
+    golden_sql: >
+      SELECT coverage_tier,
+             COUNT(*) FILTER (WHERE employee_status IN ('Enrolled', 'COBRA Enrolled')) AS enrolled_member_count
+      FROM members_view GROUP BY coverage_tier ORDER BY coverage_tier
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+
+  - id: q006
+    question: How many claims are still open, broken down by priority?
+    domain: claims
+    difficulty: medium
+    template_id: by_dim|claims_view|open_claim_count|priority
+    golden_plan:
+      views: [claims_view]
+      metrics: [open_claim_count]
+      dimensions: [priority]
+      filters: [is_open]
+      time_range: null
+    golden_sql: >
+      SELECT priority, COUNT(*) FILTER (WHERE is_open) AS open_claim_count
+      FROM claims_view GROUP BY priority ORDER BY priority
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+
+  - id: q007
+    question: What share of support tickets missed their SLA?
+    domain: support
+    difficulty: easy
+    template_id: overall|tickets_view_qs|sla_breach_rate
+    golden_plan:
+      views: [tickets_view_qs]
+      metrics: [sla_breach_rate]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT AVG(CASE WHEN sla_breached THEN 1.0 ELSE 0.0 END) AS sla_breach_rate FROM tickets_view_qs
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+
+  - id: q008
+    question: What was our admin fee revenue each month in the first half of 2025?
+    domain: billing
+    difficulty: medium
+    template_id: null
+    golden_plan:
+      views: [book_of_business]
+      metrics: [bob_admin_fee_usd]
+      dimensions: [billing_month]
+      filters: []
+      time_range: {column: billing_month, start: "2025-01-01", end: "2025-06-30"}
+      order_by: [billing_month]
+    golden_sql: >
+      SELECT billing_month, SUM(admin_fee_usd) AS bob_admin_fee_usd FROM book_of_business
+      WHERE billing_month >= DATE '2025-01-01' AND billing_month < DATE '2025-07-01'
+      GROUP BY billing_month ORDER BY billing_month
+    tolerance: {abs: 0.01, rel: 0, order_matters: true}
+
+  - id: q009
+    question: What was the medical loss ratio by state for the first half of 2025?
+    domain: reserves
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [pmpm_monthly, clients_view]
+      metrics: [medical_loss_ratio]
+      dimensions: [clients_view.state]
+      filters: []
+      time_range: {column: month, start: "2025-01-01", end: "2025-06-30"}
+    golden_sql: >
+      SELECT c.state, SUM(p.claims_paid_usd) / NULLIF(SUM(p.premium_usd), 0) AS medical_loss_ratio
+      FROM pmpm_monthly p JOIN clients_view c ON p.client_id = c.client_id
+      WHERE p.month >= DATE '2025-01-01' AND p.month < DATE '2025-07-01'
+      GROUP BY c.state ORDER BY c.state
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+
+  - id: q010
+    question: On average, how many days does it take to close a ticket of each type?
+    domain: support
+    difficulty: medium
+    template_id: by_dim|tickets_view_qs|avg_days_to_close_ticket|ticket_type
+    golden_plan:
+      views: [tickets_view_qs]
+      metrics: [avg_days_to_close_ticket]
+      dimensions: [ticket_type]
+      filters: []
+      time_range: null
+    golden_sql: >
+      SELECT ticket_type, AVG(days_to_close) AS avg_days_to_close_ticket
+      FROM tickets_view_qs GROUP BY ticket_type ORDER BY ticket_type
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}

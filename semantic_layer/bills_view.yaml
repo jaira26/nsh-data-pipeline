@@ -1,0 +1,38 @@
+view: bills_view
+domain: billing
+description: Monthly invoice lines, one row per client, member and billing month.
+grain: one row per bill line (client x member x billing month)
+tenant_column: client_id
+time_column: billing_month
+columns:
+  - {name: client_id, type: VARCHAR, description: Employer billed, phi: false}
+  - {name: billing_month, type: DATE, description: First day of the billing month, phi: false,
+     dimension: true, label: billing month}
+  - {name: member_id, type: VARCHAR, description: Member (pseudonymous key), phi: true}
+  - {name: plan_name, type: VARCHAR, description: Plan billed, phi: false}
+  - name: carrier
+    type: VARCHAR
+    description: Insurance carrier
+    enum: [Aetna, Anthem, BCBS, BSC, Cigna]
+    phi: false
+    dimension: true
+    label: carrier
+  - {name: premium_usd, type: DOUBLE, unit: USD, description: Premium billed, phi: false}
+  - {name: admin_fee_usd, type: DOUBLE, unit: USD, description: NSH admin fee, phi: false}
+  - {name: reserve_charge_usd, type: DOUBLE, unit: USD, description: Reserve charge (self-funded reserve), phi: false}
+  - {name: broker_fee_usd, type: DOUBLE, unit: USD, description: Broker fee, phi: false}
+  - {name: member_count, type: BIGINT, description: Members on the line, phi: false}
+  - {name: total_billed_usd, type: DOUBLE, unit: USD, description: Premium + admin fee + reserve charge + broker fee,
+     phi: false}
+joins:
+  - {view: clients_view, condition: bills_view.client_id = clients_view.client_id, relationship: many_to_one}
+metrics:
+  - {name: total_billed, label: total billed amount, sql: "SUM(total_billed_usd)", unit: USD,
+     description: Total invoiced}
+  - {name: premium_billed_usd, label: total premium billed, sql: "SUM(premium_usd)", unit: USD,
+     description: Premium invoiced}
+  - {name: admin_fees_usd, label: total admin fees, sql: "SUM(admin_fee_usd)", unit: USD, description: Admin fees}
+  - {name: broker_fees_usd, label: total broker fees, sql: "SUM(broker_fee_usd)", unit: USD, description: Broker fees}
+  - {name: reserve_charges_usd, label: total reserve charges, sql: "SUM(reserve_charge_usd)", unit: USD,
+     description: Reserve charges}
+  - {name: billed_members, label: number of billed members, sql: "SUM(member_count)", description: Members billed}

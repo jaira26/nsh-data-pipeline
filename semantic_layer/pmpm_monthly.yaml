@@ -1,0 +1,28 @@
+view: pmpm_monthly
+domain: reserves
+description: >
+  Per-member-per-month (PMPM) premium and claims cost per client and month. Members come from billing,
+  claims paid from the reserve account. Use for cost-per-member and medical-loss-ratio style questions.
+grain: one row per client per month
+tenant_column: client_id
+time_column: month
+columns:
+  - {name: client_id, type: VARCHAR, description: Employer, phi: false}
+  - {name: month, type: DATE, description: First day of the month, phi: false, dimension: true, label: month}
+  - {name: members, type: BIGINT, description: Members billed in the month, phi: false}
+  - {name: premium_usd, type: DOUBLE, unit: USD, description: Premium billed in the month, phi: false}
+  - {name: claims_paid_usd, type: DOUBLE, unit: USD, description: Claims paid in the month, phi: false}
+  - {name: premium_pmpm, type: DOUBLE, unit: USD, description: Premium per member per month, phi: false}
+  - {name: claims_pmpm, type: DOUBLE, unit: USD, description: Claims paid per member per month, phi: false}
+joins:
+  - {view: clients_view, condition: pmpm_monthly.client_id = clients_view.client_id, relationship: many_to_one}
+metrics:
+  - {name: overall_claims_pmpm, label: claims cost per member per month,
+     sql: "SUM(claims_paid_usd) / NULLIF(SUM(members), 0)", unit: USD,
+     description: Claims paid / member months}
+  - {name: overall_premium_pmpm, label: premium per member per month,
+     sql: "SUM(premium_usd) / NULLIF(SUM(members), 0)", unit: USD, description: Premium / member months}
+  - {name: medical_loss_ratio, label: medical loss ratio,
+     sql: "SUM(claims_paid_usd) / NULLIF(SUM(premium_usd), 0)", unit: ratio,
+     description: Claims paid / premium (MLR)}
+  - {name: member_months, label: total member months, sql: "SUM(members)", description: Sum of monthly members}

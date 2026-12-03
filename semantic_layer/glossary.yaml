@@ -1,0 +1,139 @@
+# Business terms -> canonical views, columns, metrics or filters. The LLM prompt and the question
+# generators read this; every `maps_to` must name something that exists in the semantic layer (tested).
+# kind: view | column | metric | filter | value
+terms:
+  - term: swipe
+    synonyms: [card swipe, card transaction, debit card transaction, card purchase]
+    definition: A purchase with the benefit debit card (or a manual reimbursement request).
+    kind: view
+    maps_to: swipes_view
+  - term: denial rate
+    synonyms: [denied rate, share of swipes denied, swipe denial rate]
+    definition: Share of swipes whose status is Denied.
+    kind: metric
+    maps_to: swipes_view.denial_rate
+  - term: substantiation
+    synonyms: [receipt request, proof of expense, receipts needed]
+    definition: The member must send a receipt to prove the swipe was an eligible expense.
+    kind: column
+    maps_to: swipes_view.needs_substantiation
+  - term: substantiation rate
+    synonyms: [receipt rate]
+    definition: Share of swipes that need a receipt.
+    kind: metric
+    maps_to: swipes_view.substantiation_rate
+  - term: manual claim
+    synonyms: [manual reimbursement, paper claim]
+    definition: A reimbursement request sent without the card (is_debit_card = false).
+    kind: filter
+    maps_to: swipes_view.is_debit_card = false
+  - term: client
+    synonyms: [employer, group, customer, account]
+    definition: An employer NSH administers benefits for. Excludes NS Demo and NSAI.
+    kind: view
+    maps_to: clients_view
+  - term: our clients
+    synonyms: [active clients, current clients]
+    definition: Clients whose status is Active.
+    kind: filter
+    maps_to: clients_view.client_status = 'Active'
+  - term: member
+    synonyms: [employee, participant, enrollee]
+    definition: An employee of a client (current version). Never identified by name.
+    kind: view
+    maps_to: members_view
+  - term: enrolled
+    synonyms: [covered, on the plan]
+    definition: Members with employee_status Enrolled or COBRA Enrolled.
+    kind: metric
+    maps_to: members_view.enrolled_member_count
+  - term: COBRA
+    synonyms: [continuation coverage]
+    definition: Coverage continued after leaving the employer.
+    kind: value
+    maps_to: members_view.employee_status = 'COBRA Enrolled'
+  - term: VIP
+    synonyms: [priority member]
+    definition: Members flagged for priority service.
+    kind: column
+    maps_to: members_view.is_vip
+  - term: coverage tier
+    synonyms: [tier, family indicator, FI]
+    definition: "EE employee only, ES employee + spouse, EC employee + children, EF family."
+    kind: column
+    maps_to: members_view.coverage_tier
+  - term: group size
+    synonyms: [company size, number of employees]
+    definition: Employee count band of the client.
+    kind: column
+    maps_to: clients_view.group_size_bucket
+  - term: carrier
+    synonyms: [insurer, insurance company]
+    definition: The insurance carrier of the medical plan.
+    kind: column
+    maps_to: member_benefits_view.carrier
+  - term: claim
+    synonyms: [reimbursement claim, claims ticket]
+    definition: A manual reimbursement claim handled by the claims team.
+    kind: view
+    maps_to: claims_view
+  - term: open claim
+    synonyms: [pending claim, unresolved claim]
+    definition: A claim with no closed date.
+    kind: metric
+    maps_to: claims_view.open_claim_count
+  - term: claims aging
+    synonyms: [aged claims, how old are open claims]
+    definition: Open claims grouped by days since they were opened.
+    kind: view
+    maps_to: claims_aging
+  - term: ticket
+    synonyms: [support ticket, case, service request]
+    definition: A member support request.
+    kind: view
+    maps_to: tickets_view_qs
+  - term: SLA breach
+    synonyms: [missed SLA, late response]
+    definition: The ticket missed its response SLA.
+    kind: column
+    maps_to: tickets_view_qs.sla_breached
+  - term: book of business
+    synonyms: [BoB, revenue by client, billed revenue]
+    definition: What each client was billed each month, with client attributes.
+    kind: view
+    maps_to: book_of_business
+  - term: admin fee
+    synonyms: [administration fee, NSH fee]
+    definition: NSH's administration fee billed to the client.
+    kind: column
+    maps_to: book_of_business.admin_fee_usd
+  - term: member months
+    synonyms: [member-months]
+    definition: Sum of members billed per month.
+    kind: metric
+    maps_to: pmpm_monthly.member_months
+  - term: PMPM
+    synonyms: [per member per month, cost per member]
+    definition: An amount divided by member months.
+    kind: metric
+    maps_to: pmpm_monthly.overall_claims_pmpm
+  - term: MLR
+    synonyms: [medical loss ratio, loss ratio]
+    definition: Claims paid divided by premium over the period.
+    kind: metric
+    maps_to: pmpm_monthly.medical_loss_ratio
+  - term: reserve
+    synonyms: [reserve account, claims reserve, self-funded reserve]
+    definition: Money a self-funded client keeps with NSH to pay claims.
+    kind: view
+    maps_to: reserves_pricing
+  - term: return of reserve
+    synonyms: [reserve refund]
+    definition: Reserve money refunded to the client.
+    kind: column
+    maps_to: reserves_pricing.return_of_reserve_usd
+  - term: WEX
+    synonyms: [card processor]
+    definition: The card processor; ledger entries with source wex are card transactions.
+    kind: value
+    maps_to: ledger_view.source = 'wex'

@@ -1,0 +1,60 @@
+view: claims_view
+domain: claims
+description: Manual reimbursement claims handled by the claims team, one row per claim.
+grain: one row per claim
+tenant_column: client_id
+time_column: created_date
+columns:
+  - {name: claim_number, type: VARCHAR, description: Claim identifier, phi: false}
+  - {name: member_id, type: VARCHAR, description: Member (pseudonymous key), phi: true}
+  - {name: client_id, type: VARCHAR, description: Employer, phi: false}
+  - name: service_category
+    type: VARCHAR
+    description: Kind of expense
+    enum: [Dental, Drugs & Medicine, Medical, Vision]
+    phi: false
+    dimension: true
+    label: service category
+  - {name: requested_usd, type: DOUBLE, unit: USD, description: Amount requested, phi: false}
+  - {name: approved_usd, type: DOUBLE, unit: USD, description: Amount approved, phi: false}
+  - {name: denied_usd, type: DOUBLE, unit: USD, description: Amount denied, phi: false}
+  - name: status
+    type: VARCHAR
+    description: Claim status
+    enum: [Approved, Approved - High Dollar, Denied, In Progress, New, Request More Info]
+    phi: false
+    dimension: true
+    label: claim status
+  - name: escalation
+    type: VARCHAR
+    description: Escalation path
+    enum: [High Dollar, Needs Review, Standard]
+    phi: false
+    dimension: true
+    label: escalation
+  - name: priority
+    type: VARCHAR
+    description: Priority
+    enum: [High, Low, Medium]
+    phi: false
+    dimension: true
+    label: priority
+  - {name: created_date, type: DATE, description: Date the claim was opened, phi: false}
+  - {name: closed_date, type: DATE, description: Date the claim was closed (null = open), phi: false}
+  - {name: is_open, type: BOOLEAN, description: Claim not closed yet, phi: false}
+  - {name: days_to_close, type: BIGINT, unit: days, description: Days from opened to closed (null = open), phi: false}
+joins:
+  - {view: clients_view, condition: claims_view.client_id = clients_view.client_id, relationship: many_to_one}
+metrics:
+  - {name: claim_count, label: number of claims, sql: "COUNT(*)", description: Number of claims}
+  - {name: open_claim_count, label: number of open claims, sql: "COUNT(*) FILTER (WHERE is_open)",
+     description: Claims not closed}
+  - {name: requested_amount_usd, label: total requested amount, sql: "SUM(requested_usd)", unit: USD,
+     description: Total requested}
+  - {name: approved_amount_usd, label: total approved amount, sql: "SUM(approved_usd)", unit: USD,
+     description: Total approved}
+  - {name: avg_days_to_close, label: average days to close a claim, sql: "AVG(days_to_close)", unit: days,
+     description: Average days from open to close, closed claims only}
+  - {name: claim_denial_rate, label: claim denial rate,
+     sql: "AVG(CASE WHEN status = 'Denied' THEN 1.0 ELSE 0.0 END)", unit: ratio,
+     description: "Share of claims denied (0-1)"}
