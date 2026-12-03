@@ -4,10 +4,12 @@ from datetime import date, datetime, timedelta
 
 import numpy as np
 
-from nsh_pipeline.generate.common import iso, iso_dt, money_str, oid, random_date
+from nsh_pipeline.generate.common import active_months, iso, iso_dt, money_str, oid, random_date, window_start
 from nsh_pipeline.preprocess.people_current import current_entry
 
-SWIPES_PER_MEMBER = 4.0          # Poisson mean per enrolled member
+SWIPES_PER_MEMBER = 4.0          # Poisson mean per enrolled member (generator 1.x, plan-year window)
+SWIPES_PER_MEMBER_MONTH = 0.7    # Poisson mean per member per active month (generator 2.x, history window)
+MONTHS_PER_LEGACY_WINDOW = 6     # generator 2.x scales per-member ticket and claim rates by window / 6
 SWIPE_STATUSES = ["Approved", "Denied", "Pended", "Partial"]
 NON_DENIED_STATUSES = ["Approved", "Pended", "Partial"]
 NON_DENIED_WEIGHTS = np.array([0.88, 0.04, 0.03]) / 0.95
@@ -68,17 +70,19 @@ def _hire_date(person: dict) -> date:
     return date.fromisoformat(current_entry(person["Employment"])["HireDate"][:10])
 
 
-def enrollments(clients: list[dict], people: list[dict], reference: date):
+def enrollments(clients: list[dict], people: list[dict], reference: date, history_months: int | None = None):
     """Yield (person, client, benefit, start, end) for members with a current medical enrollment.
 
-    start..end is the window this plan year in which the member could have activity.
+    start..end is the part of the activity window (plan year, or `history_months` months) in which the
+    member could have activity.
     """
+    floor = window_start(reference, history_months)
     clients_by_id = {c["_id"]: c for c in clients}
     for person in people:
         benefit = current_entry(person.get("Benefits"))
         if benefit is None:
             continue
-        start = max(date.fromisoformat(benefit["CurrentEffectiveDate"][:10]), date(reference.year, 1, 1))
+        start = max(date.fromisoformat(benefit["CurrentEffectiveDate"][:10]), floor)
         end = reference
         if benefit["TerminationDate"]:
             end = min(end, date.fromisoformat(benefit["TerminationDate"][:10]))
@@ -87,7 +91,7 @@ def enrollments(clients: list[dict], people: list[dict], reference: date):
 
 
 def make_swipes(rng, fake, clients: list[dict], people: list[dict], reference: date,
-                denial_model: dict | None = None) -> list[dict]:
+                denial_model: dict | None = None, history_months: int | None = None) -> list[dict]:
     """Debit-card swipes; denial depends on amount, category, plan, tenure, history and channel.
 
     Swipes needing substantiation get a ticket number (NSET-xxxxx).
@@ -96,10 +100,11 @@ def make_swipes(rng, fake, clients: list[dict], people: list[dict], reference: d
     kinds = rng.choice(["Family Medicine", "Pharmacy", "Dental", "Eye Care", "Urgent Care"], size=40)
     providers = [f"{fake.last_name()} {kind}" for kind in kinds]
     swipes, n_tickets = [], 0
-    for person, client, benefit, start, end in enrollments(clients, people, reference):
+    for person, client, benefit, start, end in enrollments(clients, people, reference, history_months):
         deductible = _plan_deductible(client, benefit)
         hire = _hire_date(person)
-        service_dates = sorted(random_date(rng, start, end) for _ in range(int(rng.poisson(SWIPES_PER_MEMBER))))
+        rate = SWIPES_PER_MEMBER if history_months is None else SWIPES_PER_MEMBER_MONTH * active_months(start, end)
+        service_dates = sorted(random_date(rng, start, end) for _ in range(int(rng.poisson(rate))))
         denied_dates = []
         for service_date in service_dates:
             n = len(swipes) + 1
@@ -168,7 +173,8 @@ def _ticket(rng, number, person, client_id, ticket_type, category, opened: date,
     }
 
 
-def make_tickets(rng, people: list[dict], swipes: list[dict], reference: date) -> list[dict]:
+def make_tickets(rng, people: list[dict], swipes: list[dict], reference: date,
+                 history_months: int | None = None) -> list[dict]:
     """A Substantiation ticket per flagged swipe, then general support tickets."""
     people_by_id = {p["_id"]: p for p in people}
     tickets = []
@@ -179,9 +185,20 @@ def make_tickets(rng, people: list[dict], swipes: list[dict], reference: date) -
                 rng, swipe["ticketNumber"], people_by_id[swipe["employeeId"]], swipe["clientId"],
                 "Claim", "Substantiation", opened, reference, _to_float(swipe["paid_amt"]),
             ))
+    if history_months is None:  # generator 1.x: at most one support ticket per member this plan year
+        for person in people:
+            if rng.random() < SUPPORT_TICKET_RATE:
+                opened = random_date(rng, date(reference.year, 1, 1), reference)
+                tickets.append(_ticket(
+                    rng, f"NSET-{len(tickets) + 1:05d}", person, person["Application"],
+                    str(rng.choice(SUPPORT_TYPES)), None, opened, reference, 0.0,
+                ))
+        return tickets
+    floor = window_start(reference, history_months)
+    rate = SUPPORT_TICKET_RATE * history_months / MONTHS_PER_LEGACY_WINDOW
     for person in people:
-        if rng.random() < SUPPORT_TICKET_RATE:
-            opened = random_date(rng, date(reference.year, 1, 1), reference)
+        for _ in range(int(rng.poisson(rate))):
+            opened = random_date(rng, floor, reference)
             tickets.append(_ticket(
                 rng, f"NSET-{len(tickets) + 1:05d}", person, person["Application"],
                 str(rng.choice(SUPPORT_TYPES)), None, opened, reference, 0.0,
@@ -189,40 +206,59 @@ def make_tickets(rng, people: list[dict], swipes: list[dict], reference: date) -
     return tickets
 
 
-def make_claims(rng, clients: list[dict], people: list[dict], reference: date) -> list[dict]:
-    """Manual reimbursement claims (v2 `claims` workqueue) for a share of enrolled members."""
+def _claim(rng, n: int, person: dict, client: dict, start: date, end: date, reference: date,
+           cap_at_reference: bool) -> dict:
+    """One manual claim. With `cap_at_reference` (generator 2.x) nothing is dated after the as-of date:
+    creation is capped at the reference date and a close that would fall later leaves the claim open."""
+    amount = round(float(np.clip(rng.lognormal(5.5, 0.9), 20, 20000)), 2)
+    status = str(rng.choice(CLAIM_STATUSES, p=CLAIM_STATUS_WEIGHTS))
+    service_date = random_date(rng, start, end)
+    created = service_date + timedelta(days=int(rng.integers(1, 11)))
+    closed = created + timedelta(days=int(rng.integers(1, 21))) if status in ("Approved", "Denied") else None
+    if cap_at_reference:
+        created = min(created, reference)
+        if closed is not None and closed > reference:
+            closed, status = None, "In Progress"
+    high = amount > HIGH_DOLLAR
+    return {
+        "_id": oid("c0", n),
+        "claimNumber": f"CLM-{100000 + n}",
+        "clientId": client["_id"],
+        "employeeId": person["_id"],
+        "type": "Medical" if rng.random() < 0.95 else "Dental",
+        "serviceCategory": str(rng.choice(SERVICE_CATEGORIES, p=SERVICE_CATEGORY_WEIGHTS)),
+        "dateOfService": iso(service_date),
+        "amount": amount,
+        "requestedAmount": amount,
+        "amountApproved": amount if status == "Approved" else 0.0,
+        "amountDenied": amount if status == "Denied" else 0.0,
+        "status": "Approved - High Dollar" if status == "Approved" and high else status,
+        "escalation": "High Dollar" if high else str(
+            rng.choice(["Standard", "Potential Duplicate", "Needs Review"], p=[0.9, 0.05, 0.05])),
+        "priority": "High" if high else str(rng.choice(["Low", "Medium"], p=[0.4, 0.6])),
+        "condition": {"Approved": "Paid", "Denied": "Denied"}.get(status, "Waiting on Member - Notice 1"),
+        "payee": str(rng.choice(["Member", "Provider"])),
+        "denialReason": "Not a qualified medical expense" if status == "Denied" else None,
+        "createdAt": iso(created),
+        "closedAt": iso(closed) if closed else None,
+        "deleted": bool(rng.random() < 0.01),
+    }
+
+
+def make_claims(rng, clients: list[dict], people: list[dict], reference: date,
+                history_months: int | None = None) -> list[dict]:
+    """Manual reimbursement claims (v2 `claims` workqueue) for a share of enrolled members.
+
+    Generator 1.x: at most one claim per member this plan year. Generator 2.x: a Poisson number per member,
+    scaled to the months the member was covered, and nothing dated after the reference date.
+    """
     claims = []
-    for person, client, _benefit, start, end in enrollments(clients, people, reference):
-        if rng.random() >= MANUAL_CLAIM_RATE:
-            continue
-        n = len(claims) + 1
-        amount = round(float(np.clip(rng.lognormal(5.5, 0.9), 20, 20000)), 2)
-        status = str(rng.choice(CLAIM_STATUSES, p=CLAIM_STATUS_WEIGHTS))
-        service_date = random_date(rng, start, end)
-        created = service_date + timedelta(days=int(rng.integers(1, 11)))
-        closed = created + timedelta(days=int(rng.integers(1, 21))) if status in ("Approved", "Denied") else None
-        high = amount > HIGH_DOLLAR
-        claims.append({
-            "_id": oid("c0", n),
-            "claimNumber": f"CLM-{100000 + n}",
-            "clientId": client["_id"],
-            "employeeId": person["_id"],
-            "type": "Medical" if rng.random() < 0.95 else "Dental",
-            "serviceCategory": str(rng.choice(SERVICE_CATEGORIES, p=SERVICE_CATEGORY_WEIGHTS)),
-            "dateOfService": iso(service_date),
-            "amount": amount,
-            "requestedAmount": amount,
-            "amountApproved": amount if status == "Approved" else 0.0,
-            "amountDenied": amount if status == "Denied" else 0.0,
-            "status": "Approved - High Dollar" if status == "Approved" and high else status,
-            "escalation": "High Dollar" if high else str(
-                rng.choice(["Standard", "Potential Duplicate", "Needs Review"], p=[0.9, 0.05, 0.05])),
-            "priority": "High" if high else str(rng.choice(["Low", "Medium"], p=[0.4, 0.6])),
-            "condition": {"Approved": "Paid", "Denied": "Denied"}.get(status, "Waiting on Member - Notice 1"),
-            "payee": str(rng.choice(["Member", "Provider"])),
-            "denialReason": "Not a qualified medical expense" if status == "Denied" else None,
-            "createdAt": iso(created),
-            "closedAt": iso(closed) if closed else None,
-            "deleted": bool(rng.random() < 0.01),
-        })
+    for person, client, _benefit, start, end in enrollments(clients, people, reference, history_months):
+        if history_months is None:
+            count = 1 if rng.random() < MANUAL_CLAIM_RATE else 0
+        else:
+            count = int(rng.poisson(MANUAL_CLAIM_RATE * active_months(start, end) / MONTHS_PER_LEGACY_WINDOW))
+        for _ in range(count):
+            claims.append(_claim(rng, len(claims) + 1, person, client, start, end, reference,
+                                 cap_at_reference=history_months is not None))
     return claims

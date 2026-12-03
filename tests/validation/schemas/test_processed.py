@@ -19,6 +19,8 @@ def assert_error(errors, column, check):
 
 @pytest.mark.parametrize("table", list(PROCESSED_SCHEMAS))
 def test_sample_tables_pass(tables, table):
+    if table not in tables:
+        pytest.skip(f"{table} is not in the v1-shaped sample (see tests/preprocess/test_commissions.py)")
     result = validate_frame(tables[table], PROCESSED_SCHEMAS[table], table)
     assert result == {"table": table, "status": "passed", "rows": len(tables[table]), "errors": []}
 
@@ -41,7 +43,7 @@ def test_schemas_follow_flatten_column_lists():
         "member_benefits": flatten.MEMBER_BENEFIT_COLUMNS, "swipes": flatten.SWIPE_COLUMNS,
         "claims": flatten.CLAIM_COLUMNS, "tickets": flatten.TICKET_COLUMNS,
         "bill_lines": flatten.BILL_LINE_COLUMNS, "reserves": flatten.RESERVE_COLUMNS,
-        "ledger": flatten.LEDGER_COLUMNS,
+        "ledger": flatten.LEDGER_COLUMNS, "commissions": flatten.COMMISSION_COLUMNS,
     }
     for table, columns in pairs.items():
         assert list(PROCESSED_SCHEMAS[table].columns) == columns

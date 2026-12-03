@@ -87,3 +87,19 @@ def make_clients(rng, fake, n_clients: int, reference: date) -> list[dict]:
             date(2016, 1, 1), reference, [_nsw_plan(rng, "Aetna")],
         ))
     return clients
+
+
+CLIENT_TYPES = ["Self-Funded", "Level-Funded", "Fully Insured"]
+CLIENT_TYPE_WEIGHTS = [0.55, 0.35, 0.10]
+
+
+def assign_client_types(rng, clients: list[dict]) -> None:
+    """Fill employer.clientType (generator 2.x; 1.x left it out, so client_type was always null).
+
+    Uses its own RNG so the other collections do not change. The special orgs are Self-Funded.
+    """
+    for client in clients:
+        special = client["_id"] in (NS_DEMO_ID, NSAI_ID)
+        client["employer"]["clientType"] = (
+            "Self-Funded" if special else str(rng.choice(CLIENT_TYPES, p=CLIENT_TYPE_WEIGHTS)))
+

@@ -1,4 +1,4 @@
-"""Preprocessing entry point: raw JSONL collections -> 9 processed Parquet tables (plan section 6.2).
+"""Preprocessing entry point: raw JSONL collections -> 9 processed Parquet tables (+ commissions from 2.0).
 
 Airflow and DVC both call `run_preprocess`. It also runs from the command line:
     python -m nsh_pipeline.preprocess.run --raw-dir data/raw --out-dir data/processed --as-of 2025-06-15
@@ -20,6 +20,7 @@ RAW_COLLECTIONS = (
     "applications", "people", "wex_claims", "claims", "tickets", "bills", "reserves",
     "nse_transaction_daily_logs",
 )
+OPTIONAL_COLLECTIONS = ("commissions",)  # generator 2.0+; absent in data-v1.x releases
 
 
 def load_raw(raw_dir) -> dict[str, list[dict]]:
@@ -31,6 +32,10 @@ def load_raw(raw_dir) -> dict[str, list[dict]]:
         if not path.exists():
             raise FileNotFoundError(f"Missing raw collection {name!r}: expected {path}")
         raw[name] = read_jsonl(path)
+    for name in OPTIONAL_COLLECTIONS:
+        path = raw_dir / f"{name}.jsonl"
+        if path.exists():
+            raw[name] = read_jsonl(path)
     return raw
 
 
@@ -38,7 +43,7 @@ def build_tables(raw: dict[str, list[dict]], as_of) -> dict[str, pd.DataFrame]:
     """Run all cleaners. Excluded orgs come from the clients table so every table agrees."""
     clients = flatten.clean_clients(raw["applications"])
     excluded = frozenset(clients.loc[clients["is_excluded_org"], "client_id"])
-    return {
+    tables = {
         "clients": clients,
         "members": flatten.clean_members(raw["people"], as_of, excluded),
         "member_benefits": flatten.clean_member_benefits(raw["people"], excluded),
@@ -49,6 +54,9 @@ def build_tables(raw: dict[str, list[dict]], as_of) -> dict[str, pd.DataFrame]:
         "reserves": flatten.clean_reserves(raw["reserves"], excluded),
         "ledger": flatten.clean_ledger(raw["nse_transaction_daily_logs"], clients, excluded),
     }
+    if "commissions" in raw:
+        tables["commissions"] = flatten.clean_commissions(raw["commissions"], excluded)
+    return tables
 
 
 def run_preprocess(raw_dir, out_dir, as_of=None) -> dict[str, int]:

@@ -78,7 +78,10 @@ def test_schema_step_passes_and_skips_missing_features(processed_dir, params, tm
     result = run.run_schema(processed_dir, params, tmp_path, tmp_path / "no_features")
     assert result == {"step": "schema", "status": "passed", "failed_tables": [], "features": "skipped"}
     assert read(tmp_path / "validation" / "features_schema.json")["status"] == "skipped"
-    assert len(read(tmp_path / "validation" / "processed_schema.json")["tables"]) == 9
+    tables = read(tmp_path / "validation" / "processed_schema.json")["tables"]
+    assert len(tables) == 10
+    # data-v1.x has no commissions table (generator 2.0+): reported as skipped, not failed
+    assert [t["status"] for t in tables if t["table"] == "commissions"] == ["skipped"]
     alerts.assert_not_called()
 
 

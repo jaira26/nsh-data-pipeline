@@ -1,7 +1,7 @@
 """Synthetic members: `people` documents with array-of-versions history (data contract A1.2)."""
 from datetime import date
 
-from nsh_pipeline.generate.common import iso, mdy, oid, random_date
+from nsh_pipeline.generate.common import iso, mdy, oid, random_date, window_start
 from nsh_pipeline.utils.keys import make_nswid
 
 TIERS = ["EE", "ES", "EC", "EF"]
@@ -14,7 +14,8 @@ WAIVE_RATE = 0.10         # members with no medical enrollment
 VIP_RATE = 0.001
 
 
-def _person(rng, fake, n: int, client_id: str, plans: list[dict], client_since: date, reference: date) -> dict:
+def _person(rng, fake, n: int, client_id: str, plans: list[dict], client_since: date, reference: date,
+            coverage_floor: date | None = None) -> dict:
     first, last = fake.first_name(), fake.last_name()
     ssn = fake.ssn()
     birthdate = random_date(rng, date(reference.year - 70, 1, 1), date(reference.year - 18, 1, 1))
@@ -41,7 +42,7 @@ def _person(rng, fake, n: int, client_id: str, plans: list[dict], client_since: 
         benefits.append({
             "Type": "Medical", "Carrier": plan["carrier"], "CoverageName": plan["name"],
             "CoverageTier": str(rng.choice(TIERS, p=TIER_WEIGHTS)),
-            "CurrentEffectiveDate": iso(max(hire, date(reference.year, 1, 1))),
+            "CurrentEffectiveDate": iso(max(hire, coverage_floor or date(reference.year, 1, 1))),
             "TerminationDate": iso(term) if term and not cobra else None,
             "IsCobra": cobra, "Premium": plan["premium"], "Deleted": False,
         })
@@ -59,8 +60,13 @@ def _person(rng, fake, n: int, client_id: str, plans: list[dict], client_since: 
     }
 
 
-def make_people(rng, fake, clients: list[dict], reference: date, max_members_per_client: int) -> list[dict]:
-    """Members for every client: min(group size, cap) people each."""
+def make_people(rng, fake, clients: list[dict], reference: date, max_members_per_client: int,
+                history_months: int | None = None) -> list[dict]:
+    """Members for every client: min(group size, cap) people each.
+
+    Coverage starts at the hire date or the start of the activity window, whichever is later.
+    """
+    floor = window_start(reference, history_months)
     people = []
     for client in clients:
         employer = client["employer"]
@@ -68,5 +74,5 @@ def make_people(rng, fake, clients: list[dict], reference: date, max_members_per
         client_since = date.fromisoformat(employer["clientSince"][:10])
         for _ in range(min(employer["groupSize"], max_members_per_client)):
             people.append(_person(rng, fake, len(people) + 1, client["_id"], plans,
-                                  client_since, reference))
+                                  client_since, reference, floor))
     return people

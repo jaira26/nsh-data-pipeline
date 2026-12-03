@@ -1,4 +1,4 @@
-"""Strict schemas for the 9 processed tables (plan section 6.2).
+"""Strict schemas for the processed tables (plan section 6.2; commissions from generator 2.0).
 
 Columns, and their order, come from the *_COLUMNS lists in `preprocess/flatten.py`: those
 lists are the contract. Schemas are strict, so an extra column (e.g. a leaked raw SSN) fails.
@@ -151,6 +151,27 @@ LEDGER = _schema("ledger", {
     "status": text(),
 }, flatten.LEDGER_COLUMNS)
 
+COMMISSIONS = _schema("commissions", {
+    "commission_id": text(nullable=False, unique=True, pattern=OBJECT_ID),
+    "bill_id": text(pattern=OBJECT_ID),
+    "client_id": text(),
+    "commission_month": utc(nullable=False),
+    "plan_name": text(),
+    "carrier": text(),
+    "benefit_type": text(),
+    "direction": text(isin=["AR", "AP"]),
+    "calculated_by": text(isin=["PMPM", "PCPM"]),
+    "rate_type": text(isin=["dollar", "percent", "annualized graded"]),
+    "rate": money(),
+    "amount_usd": money(),  # retro adjustments are negative
+    "enrollment_count": number(nullable=True, ge=0, whole=True),
+    "carrier_premium_usd": money(ge=0),
+    "is_adjustment": flag(),
+}, flatten.COMMISSION_COLUMNS)
+
+# Tables only some data releases have (commissions: generator 2.0+). Missing -> skipped, not failed.
+OPTIONAL_TABLES = frozenset({"commissions"})
+
 PROCESSED_SCHEMAS: dict[str, DataFrameSchema] = {
     "clients": CLIENTS,
     "members": MEMBERS,
@@ -161,4 +182,5 @@ PROCESSED_SCHEMAS: dict[str, DataFrameSchema] = {
     "bill_lines": BILL_LINES,
     "reserves": RESERVES,
     "ledger": LEDGER,
+    "commissions": COMMISSIONS,
 }

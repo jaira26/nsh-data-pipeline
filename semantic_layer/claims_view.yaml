@@ -28,7 +28,7 @@ columns:
   - name: escalation
     type: VARCHAR
     description: Escalation path
-    enum: [High Dollar, Needs Review, Standard]
+    enum: [High Dollar, Needs Review, Potential Duplicate, Standard]
     phi: false
     dimension: true
     label: escalation

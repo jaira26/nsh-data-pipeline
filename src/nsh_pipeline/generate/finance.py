@@ -1,8 +1,8 @@
-"""Synthetic finance collections: monthly `bills`, `reserves` and the NSE daily ledger."""
+"""Synthetic finance collections: monthly `bills`, `reserves`, `commissions` and the NSE daily ledger."""
 from datetime import date, timedelta
 
 from nsh_pipeline.generate.activity import enrollments
-from nsh_pipeline.generate.common import iso, money_str, oid
+from nsh_pipeline.generate.common import iso, money_str, month_starts, oid, window_start
 from nsh_pipeline.preprocess.people_current import current_entry
 
 DOLLAR_SIGN_CLIENT_RATE = 0.05  # clients whose bill strings carry a "$" (e.g. "$35.00")
@@ -14,8 +14,8 @@ def _num(money: str) -> float:
     return float(money.lstrip("$").replace(",", ""))
 
 
-def _months(reference: date) -> list[date]:
-    return [date(reference.year, m, 1) for m in range(1, reference.month + 1)]
+def _months(reference: date, history_months: int | None = None) -> list[date]:
+    return month_starts(window_start(reference, history_months), reference)
 
 
 def _month_end(month_start: date) -> date:
@@ -35,10 +35,11 @@ def _paid_by_client_month(swipes: list[dict]) -> dict:
     return totals
 
 
-def make_bills(rng, clients: list[dict], people: list[dict], swipes: list[dict], reference: date) -> list[dict]:
+def make_bills(rng, clients: list[dict], people: list[dict], swipes: list[dict], reference: date,
+               history_months: int | None = None) -> list[dict]:
     """One bill per client per month with a recurring line per enrolled member (money as strings)."""
     enrolled = {}
-    for person, client, benefit, start, end in enrollments(clients, people, reference):
+    for person, client, benefit, start, end in enrollments(clients, people, reference, history_months):
         enrolled.setdefault(client["_id"], []).append((person, benefit, start, end))
     paid = _paid_by_client_month(swipes)
     current_month = date(reference.year, reference.month, 1)
@@ -53,7 +54,7 @@ def make_bills(rng, clients: list[dict], people: list[dict], swipes: list[dict],
         def fmt(amount, _dollar=dollar_sign):
             return ("$" if _dollar else "") + money_str(amount)
 
-        for month in _months(reference):
+        for month in _months(reference, history_months):
             lines = []
             for person, benefit, start, end in members:
                 if start > _month_end(month) or end < month:
@@ -125,6 +126,53 @@ def make_reserves(rng, clients: list[dict], bills: list[dict], swipes: list[dict
                 "claimsPaid": claims_paid, "returnOfReserve": 0.0, "closed": bill["closed"],
             })
     return reserves
+
+
+CARRIER_COMMISSION_RANGE = (0.02, 0.06)  # AR: share of premium the carrier pays NSH (per client and plan)
+
+
+def make_commissions(rng, clients: list[dict], bills: list[dict]) -> list[dict]:
+    """Monthly commissions per client plan (data contract `commissions`; money as plain dollars).
+
+    Per bill and medical plan: one AR row (earned from the carrier, a percent of premium) and one AP row
+    (paid to the broker, a dollar amount per member per month). A bill with a retro adjustment also gets an
+    AR adjustment row. Rows are per plan, not per enrollment (enrollmentCount holds the members); employee
+    stays null. Uses its own RNG, so adding commissions changes no other collection.
+    """
+    rates = {}
+    rows = []
+
+    def add(bill, plan, direction, calculated_by, rate_type, rate, amount, count, premium, adjustment):
+        year, month = (int(part) for part in bill["billingDate"].split("-"))
+        rows.append({
+            "_id": oid("f3", len(rows) + 1), "bill": bill["_id"], "client": bill["appId"], "employee": None,
+            "clientBenefit": plan["name"], "carrier": plan["carrier"], "benefitType": "Medical",
+            "direction": direction, "calculatedBy": calculated_by, "rateType": rate_type,
+            "rate": rate, "amount": round(amount, 2), "enrollmentCount": count,
+            "carrierPremium": round(premium, 2), "year": year, "month": month, "isAdjustment": adjustment,
+        })
+
+    plans_by_client = {c["_id"]: {p["name"]: p for p in c["benefits"]} for c in clients}
+    for bill in bills:
+        lines = {}
+        for line in bill["recurring"]:
+            if line["type"] == "medical":
+                lines.setdefault(line["planName"], []).append(line)
+        for i, (plan_name, plan_lines) in enumerate(sorted(lines.items())):
+            plan = plans_by_client[bill["appId"]][plan_name]
+            key = (bill["appId"], plan_name)
+            if key not in rates:
+                rates[key] = round(float(rng.uniform(*CARRIER_COMMISSION_RANGE)), 4)
+            rate = rates[key]
+            premium = sum(_num(line["premium"]) for line in plan_lines)
+            count = len(plan_lines)
+            broker_fee = _num(plan_lines[0]["brokerFees"])
+            add(bill, plan, "AR", "PMPM", "percent", rate, premium * rate, count, premium, False)
+            add(bill, plan, "AP", "PMPM", "dollar", broker_fee, broker_fee * count, count, premium, False)
+            for adjustment in bill["adjustments"] if i == 0 else []:  # a bill-level retro, booked once
+                add(bill, plan, "AR", "PMPM", "percent", rate, _num(adjustment["retroAmount"]) * rate,
+                    0, 0.0, True)
+    return rows
 
 
 def make_ledger(clients: list[dict], people: list[dict], swipes: list[dict], claims: list[dict]) -> list[dict]:

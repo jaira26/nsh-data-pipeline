@@ -1,0 +1,58 @@
+view: commissions_view
+domain: billing
+description: >-
+  Carrier commissions per client plan and month. AR rows are commission NSH receives from the carrier
+  (percent of premium); AP rows are broker fees NSH pays out; adjustment rows are retro corrections (can be
+  negative). Only in generator 2.0+ data releases (empty for data-v1.x).
+grain: one row per client plan x month x direction (plus retro adjustment rows)
+tenant_column: client_id
+time_column: commission_month
+columns:
+  - {name: commission_id, type: VARCHAR, description: Commission record identifier, phi: false}
+  - {name: bill_id, type: VARCHAR, description: Monthly bill the commission belongs to, phi: false}
+  - {name: client_id, type: VARCHAR, description: Employer, phi: false}
+  - {name: commission_month, type: DATE, description: First day of the commission month, phi: false}
+  - name: plan_name
+    type: VARCHAR
+    description: Medical plan the commission is paid on
+    phi: false
+  - name: carrier
+    type: VARCHAR
+    description: Insurance carrier
+    phi: false
+    dimension: true
+    label: carrier
+  - {name: benefit_type, type: VARCHAR, description: Benefit line, enum: [Medical], phi: false}
+  - name: direction
+    type: VARCHAR
+    description: "AR = commission received from the carrier, AP = broker fee paid out"
+    enum: [AP, AR]
+    phi: false
+    dimension: true
+    label: commission direction
+  - {name: calculated_by, type: VARCHAR, description: "PMPM = per member per month, PCPM = per contract",
+     enum: [PCPM, PMPM], phi: false}
+  - name: rate_type
+    type: VARCHAR
+    description: "percent = share of carrier premium, dollar = fixed amount per enrollee"
+    enum: [annualized graded, dollar, percent]
+    phi: false
+  - {name: rate, type: DOUBLE, description: "Commission rate (fraction for percent, dollars for dollar)", phi: false}
+  - {name: amount_usd, type: DOUBLE, unit: USD, description: Commission amount (negative for some adjustments),
+     phi: false}
+  - {name: enrollment_count, type: BIGINT, description: Enrollees the commission is calculated on, phi: false}
+  - {name: carrier_premium_usd, type: DOUBLE, unit: USD, description: Carrier premium the rate applies to,
+     phi: false}
+  - {name: is_adjustment, type: BOOLEAN, description: Retro adjustment row, phi: false}
+joins:
+  - {view: clients_view, condition: commissions_view.client_id = clients_view.client_id, relationship: many_to_one}
+metrics:
+  - {name: commission_revenue_usd, label: commission revenue, unit: USD,
+     sql: "SUM(amount_usd) FILTER (WHERE direction = 'AR')", description: Commissions received (AR incl. adjustments)}
+  - {name: broker_fees_paid_usd, label: broker fees paid, unit: USD,
+     sql: "SUM(amount_usd) FILTER (WHERE direction = 'AP')", description: Broker fees paid out (AP)}
+  - {name: net_commission_usd, label: net commission, unit: USD,
+     sql: "SUM(CASE WHEN direction = 'AR' THEN amount_usd ELSE -amount_usd END)",
+     description: Commission received minus broker fees paid}
+  - {name: commission_adjustments_usd, label: total commission adjustments, unit: USD,
+     sql: "SUM(amount_usd) FILTER (WHERE is_adjustment)", description: Sum of retro adjustment rows}
