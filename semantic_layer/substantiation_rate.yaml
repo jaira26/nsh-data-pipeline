@@ -1,0 +1,28 @@
+view: substantiation_rate
+domain: cards
+description: >
+  Monthly card-swipe summary per client: swipes, how many need a receipt (substantiation) and how many
+  were denied. Use for trend questions; use swipes_view for anything per swipe.
+grain: one row per client per service month
+tenant_column: client_id
+time_column: service_month
+columns:
+  - {name: client_id, type: VARCHAR, description: Employer, phi: false}
+  - {name: service_month, type: DATE, description: First day of the service month, phi: false,
+     dimension: true, label: month}
+  - {name: swipes, type: BIGINT, description: Swipes in the month, phi: false}
+  - {name: swipes_needing_substantiation, type: BIGINT, description: Swipes needing a receipt, phi: false}
+  - {name: substantiation_rate, type: DOUBLE, unit: ratio, description: "Share needing a receipt (0-1)", phi: false}
+  - {name: denied_swipes, type: BIGINT, description: Swipes denied, phi: false}
+  - {name: denial_rate, type: DOUBLE, unit: ratio, description: "Share denied (0-1)", phi: false}
+  - {name: amount_usd, type: DOUBLE, unit: USD, description: Amount swiped, phi: false}
+joins:
+  - {view: clients_view, condition: substantiation_rate.client_id = clients_view.client_id, relationship: many_to_one}
+metrics:
+  - {name: monthly_substantiation_rate, label: overall substantiation rate,
+     sql: "SUM(swipes_needing_substantiation) * 1.0 / NULLIF(SUM(swipes), 0)", unit: ratio,
+     description: Receipts needed / swipes over the period}
+  - {name: monthly_denial_rate, label: overall denial rate,
+     sql: "SUM(denied_swipes) * 1.0 / NULLIF(SUM(swipes), 0)", unit: ratio,
+     description: Denied / swipes over the period}
+  - {name: total_swipes, label: total swipes, sql: "SUM(swipes)", description: Swipes over the period}

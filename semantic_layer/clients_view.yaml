@@ -1,0 +1,46 @@
+view: clients_view
+domain: eligibility
+description: >
+  Employers (clients) NSH administers benefits for, one row per client. Excluded organisations
+  (NS Demo, NSAI) are removed.
+grain: one row per client
+tenant_column: client_id
+time_column: client_since
+monthly_questions: false   # the date is not an activity date: no 'in <month>' questions
+columns:
+  - {name: client_id, type: VARCHAR, description: Client identifier, phi: false}
+  - {name: client_name, type: VARCHAR, description: Employer name, phi: false}
+  - {name: group_size, type: BIGINT, unit: employees, description: Number of employees, phi: false}
+  - name: group_size_bucket
+    type: VARCHAR
+    description: Group size band
+    enum: [1-9, 10-24, 25-49, 50-99, 100-249, 250+]
+    phi: false
+    dimension: true
+    label: group size
+  - name: state
+    type: VARCHAR
+    description: Employer state (US postal code)
+    enum: [AZ, CA, CO, ID, NV, NY, OR, TX, UT, WA]
+    phi: false
+    dimension: true
+    label: state
+  - {name: client_type, type: VARCHAR, description: Client type (not yet populated in the source data), phi: false}
+  - name: client_status
+    type: VARCHAR
+    description: Lifecycle status of the client
+    enum: [Active, Implementation, Run Out, Terminated]
+    phi: false
+    dimension: true
+    label: client status
+  - {name: renewal_month, type: BIGINT, description: "Plan renewal month (1-12)", phi: false}
+  - {name: client_since, type: DATE, description: Date the client joined NSH, phi: false}
+joins: []
+metrics:
+  - {name: client_count, label: number of clients, sql: "COUNT(*)", description: Number of clients}
+  - {name: total_employees, label: total employees, sql: "SUM(group_size)", unit: employees,
+     description: Employees across clients}
+  - {name: avg_group_size, label: average group size, sql: "AVG(group_size)", unit: employees,
+     description: Average employees per client}
+  - {name: active_client_count, label: number of active clients,
+     sql: "COUNT(*) FILTER (WHERE client_status = 'Active')", description: Clients with status Active}

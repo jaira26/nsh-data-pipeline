@@ -9,6 +9,7 @@ dependencies = [
     "pandera[pandas]==0.34.1",  # schema validation (M3)
     "scikit-learn==1.9.1", "lightgbm==4.7.0", "optuna==5.0.0", "mlflow==3.18.0",  # model training (phase 2)
     "shap==0.51.0",  # SHAP sensitivity analysis (phase 2, validation)
+    "duckdb==2.0.1",  # read-only warehouse the LLM queries (final phase)
 ]
 
 [project.optional-dependencies]

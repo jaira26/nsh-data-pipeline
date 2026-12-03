@@ -206,3 +206,44 @@ stages:
       - reports/model/registry_decision.json:
           cache: false
     always_changed: true                 # production lives in the registry, outside DVC: always re-decide
+
+  # Final phase (Jairaghavendra): read-only DuckDB warehouse with the governed views the LLM may query.
+  build_warehouse:
+    cmd: python -m nsh_pipeline.semantic.warehouse --processed-dir data/processed --params params.yaml
+    deps:
+      - data/processed
+      - src/nsh_pipeline/semantic/warehouse.py
+    params:
+      - reference_date
+      - warehouse
+    outs:
+      - data/warehouse
+
+  # Final phase (Jairaghavendra): golden questions -> evals/questions.jsonl (split + expected result).
+  golden:
+    cmd: python -m nsh_pipeline.semantic.golden --params params.yaml
+    deps:
+      - data/warehouse
+      - evals/golden_source.yaml
+      - semantic_layer
+      - src/nsh_pipeline/semantic/golden.py
+      - src/nsh_pipeline/semantic/layer.py
+    params:
+      - golden
+    outs:
+      - evals/questions.jsonl
+
+  # Final phase (Jairaghavendra): question -> SQL fine-tuning pairs, none overlapping the test questions.
+  finetune_data:
+    cmd: python -m nsh_pipeline.semantic.finetune_data --params params.yaml
+    deps:
+      - data/warehouse
+      - evals/questions.jsonl
+      - semantic_layer
+      - src/nsh_pipeline/semantic/finetune_data.py
+      - src/nsh_pipeline/semantic/golden.py
+      - src/nsh_pipeline/semantic/layer.py
+    params:
+      - finetune_data
+    outs:
+      - data/finetune

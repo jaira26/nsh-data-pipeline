@@ -1,0 +1,31 @@
+view: reserves_pricing
+domain: reserves
+description: >
+  Monthly reserve account per self-funded client: reserves billed, claims paid out of the reserve, refunds
+  and the closing balance.
+grain: one row per client per month
+tenant_column: client_id
+time_column: month
+columns:
+  - {name: client_id, type: VARCHAR, description: Employer, phi: false}
+  - {name: month, type: DATE, description: First day of the month, phi: false, dimension: true, label: month}
+  - {name: balance_usd, type: DOUBLE, unit: USD, description: Reserve balance at month end, phi: false}
+  - {name: reserves_billed_usd, type: DOUBLE, unit: USD, description: Reserves billed to the client, phi: false}
+  - {name: claims_paid_usd, type: DOUBLE, unit: USD, description: Claims paid from the reserve, phi: false}
+  - {name: return_of_reserve_usd, type: DOUBLE, unit: USD, description: Reserve refunded to the client, phi: false}
+  - {name: claims_to_reserves_ratio, type: DOUBLE, unit: ratio,
+     description: Claims paid / reserves billed for the month (a loss ratio), phi: false}
+joins:
+  - {view: clients_view, condition: reserves_pricing.client_id = clients_view.client_id, relationship: many_to_one}
+metrics:
+  - {name: reserves_billed_total_usd, label: total reserves billed, sql: "SUM(reserves_billed_usd)", unit: USD,
+     description: Reserves billed}
+  - {name: reserve_claims_paid_usd, label: total claims paid from reserves, sql: "SUM(claims_paid_usd)", unit: USD,
+     description: Claims paid}
+  - {name: reserve_refunds_usd, label: total reserve refunds, sql: "SUM(return_of_reserve_usd)", unit: USD,
+     description: Reserve refunded}
+  - {name: reserve_loss_ratio, label: reserve loss ratio,
+     sql: "SUM(claims_paid_usd) / NULLIF(SUM(reserves_billed_usd), 0)", unit: ratio,
+     description: Claims paid / reserves billed over the period}
+  - {name: avg_reserve_balance_usd, label: average reserve balance, sql: "AVG(balance_usd)", unit: USD,
+     description: Average month-end balance}

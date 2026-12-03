@@ -1,0 +1,55 @@
+view: swipes_view
+domain: cards
+description: >
+  Benefit debit-card swipes and manual reimbursement requests, one row per swipe, with the adjudication
+  outcome. Excluded organisations (NS Demo, NSAI) are removed.
+grain: one row per swipe
+tenant_column: client_id
+time_column: service_date
+columns:
+  - {name: swipe_id, type: VARCHAR, description: Swipe identifier (WEX transaction id), phi: false}
+  - {name: member_id, type: VARCHAR, description: Member who swiped (pseudonymous key), phi: true}
+  - {name: client_id, type: VARCHAR, description: Employer (client) the member belongs to, phi: false}
+  - {name: service_date, type: DATE, description: Date the service was received, phi: false}
+  - {name: service_month, type: DATE, description: First day of the service month, phi: false,
+     dimension: true, label: month}
+  - {name: amount_usd, type: DOUBLE, unit: USD, description: Amount swiped or requested, phi: false}
+  - {name: paid_usd, type: DOUBLE, unit: USD, description: Amount paid out of the benefit account, phi: false}
+  - {name: denied_usd, type: DOUBLE, unit: USD, description: Amount denied, phi: false}
+  - name: status
+    type: VARCHAR
+    description: Adjudication outcome of the swipe
+    enum: [Approved, Denied, Partial, Pended]
+    phi: false
+    dimension: true
+    label: swipe status
+  - name: service_category
+    type: VARCHAR
+    description: Kind of expense
+    enum: [Dental, Drugs & Medicine, Medical, Vision]
+    phi: false
+    dimension: true
+    label: service category
+  - {name: is_debit_card, type: BOOLEAN, description: "true = card swipe, false = manual claim", phi: false,
+     dimension: true, label: card vs manual claim}
+  - {name: needs_substantiation, type: BOOLEAN, description: The member must send a receipt, phi: false,
+     dimension: true, label: needs substantiation}
+  - {name: has_ticket, type: BOOLEAN, description: A support ticket was opened for this swipe, phi: false}
+joins:
+  - {view: clients_view, condition: swipes_view.client_id = clients_view.client_id, relationship: many_to_one}
+  - {view: members_view, condition: swipes_view.member_id = members_view.member_id, relationship: many_to_one}
+metrics:
+  - {name: swipe_count, label: number of swipes, sql: "COUNT(*)", description: Number of swipes}
+  - {name: swipe_amount_usd, label: total swipe amount, sql: "SUM(amount_usd)", unit: USD,
+     description: Total amount swiped}
+  - {name: paid_amount_usd, label: total amount paid, sql: "SUM(paid_usd)", unit: USD,
+     description: Total amount paid}
+  - {name: denied_amount_usd, label: total amount denied, sql: "SUM(denied_usd)", unit: USD,
+     description: Total amount denied}
+  - {name: avg_swipe_amount_usd, label: average swipe amount, sql: "AVG(amount_usd)", unit: USD,
+     description: Average amount per swipe}
+  - {name: denial_rate, label: swipe denial rate, sql: "AVG(CASE WHEN status = 'Denied' THEN 1.0 ELSE 0.0 END)",
+     unit: ratio, description: "Share of swipes denied (0-1)"}
+  - {name: substantiation_rate, label: substantiation rate,
+     sql: "AVG(CASE WHEN needs_substantiation THEN 1.0 ELSE 0.0 END)", unit: ratio,
+     description: "Share of swipes that need a receipt (0-1)"}

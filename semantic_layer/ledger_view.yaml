@@ -1,0 +1,29 @@
+view: ledger_view
+domain: reserves
+description: Benefit-account ledger transactions (card and manual), one row per transaction.
+grain: one row per ledger transaction
+tenant_column: client_id
+time_column: effective_date
+columns:
+  - {name: txn_id, type: VARCHAR, description: Transaction identifier, phi: false}
+  - {name: client_id, type: VARCHAR, description: Employer, phi: false}
+  - {name: member_id, type: VARCHAR, description: Member (pseudonymous key), phi: true}
+  - name: source
+    type: VARCHAR
+    description: "wex = card transaction, manual = manual entry"
+    enum: [manual, wex]
+    phi: false
+    dimension: true
+    label: transaction source
+  - {name: amount_usd, type: DOUBLE, unit: USD, description: Transaction amount, phi: false}
+  - {name: effective_date, type: DATE, description: Posting date, phi: false}
+  - {name: status, type: VARCHAR, description: Processing status, enum: [processed], phi: false}
+joins:
+  - {view: clients_view, condition: ledger_view.client_id = clients_view.client_id, relationship: many_to_one}
+metrics:
+  - {name: transaction_count, label: number of ledger transactions, sql: "COUNT(*)",
+     description: Ledger transactions}
+  - {name: ledger_amount_usd, label: total ledger amount, sql: "SUM(amount_usd)", unit: USD,
+     description: Sum of transaction amounts}
+  - {name: manual_transaction_count, label: number of manual transactions,
+     sql: "COUNT(*) FILTER (WHERE source = 'manual')", description: Manual ledger entries}

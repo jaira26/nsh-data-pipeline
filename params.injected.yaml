@@ -217,3 +217,16 @@ registry:
     location: us-east1             # GCP_REGION overrides
     repository: nsh-models         # GCP_AR_REPOSITORY overrides; generic-format Artifact Registry repo
     package: nsh-denial-model
+
+# Final phase (Jairaghavendra): ARP warehouse, golden questions and fine-tuning data. See docs/semantic_layer.md.
+warehouse:
+  path: data/warehouse/arp.duckdb  # read-only DuckDB file; governed views only are queryable
+golden:
+  source: evals/golden_source.yaml # hand-written questions with golden plan and SQL
+  out: evals/questions.jsonl       # + split and expected result (generated, DVC)
+finetune_data:
+  seed: 42
+  max_pairs: 5000                  # cap on question -> SQL pairs (templates sampled with the seed)
+  validation_share: 0.1            # by template, so paraphrases never straddle train and validation
+  top_n: [3, 5]
+  out_dir: data/finetune

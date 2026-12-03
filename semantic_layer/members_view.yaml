@@ -1,0 +1,48 @@
+view: members_view
+domain: eligibility
+description: >
+  Members (employees) at their current version, one row per member. No names, SSNs or nswid: only a
+  pseudonymous member key and coarse attributes.
+grain: one row per member
+tenant_column: client_id
+time_column: hire_date
+monthly_questions: false   # the date is not an activity date: no 'in <month>' questions
+columns:
+  - {name: member_id, type: VARCHAR, description: Member (pseudonymous key), phi: true}
+  - {name: client_id, type: VARCHAR, description: Employer of the member, phi: false}
+  - name: age_band
+    type: VARCHAR
+    description: Age band
+    enum: [18-25, 26-34, 35-44, 45-54, 55-64, 65+]
+    phi: false
+    dimension: true
+    label: age band
+  - {name: gender, type: VARCHAR, description: Gender, enum: [F, M], phi: false}
+  - name: employee_status
+    type: VARCHAR
+    description: Enrollment status of the employee
+    enum: [COBRA Enrolled, Enrolled, Not Enrolled, Other]
+    phi: false
+    dimension: true
+    label: employee status
+  - name: coverage_tier
+    type: VARCHAR
+    description: "Coverage tier: EE employee only, ES + spouse, EC + children, EF family (null = no medical plan)"
+    enum: [EC, EE, EF, ES]
+    phi: false
+    dimension: true
+    label: coverage tier
+  - {name: is_vip, type: BOOLEAN, description: VIP member (priority service), phi: false}
+  - {name: hire_date, type: DATE, description: Hire date, phi: false}
+  - {name: term_date, type: DATE, description: Termination date (null = still employed), phi: false}
+joins:
+  - {view: clients_view, condition: members_view.client_id = clients_view.client_id, relationship: many_to_one}
+metrics:
+  - {name: member_count, label: number of members, sql: "COUNT(*)", description: Number of members}
+  - {name: enrolled_member_count, label: number of enrolled members,
+     sql: "COUNT(*) FILTER (WHERE employee_status IN ('Enrolled', 'COBRA Enrolled'))",
+     description: Members enrolled (including COBRA)}
+  - {name: cobra_member_count, label: number of COBRA members,
+     sql: "COUNT(*) FILTER (WHERE employee_status = 'COBRA Enrolled')", description: Members on COBRA}
+  - {name: vip_member_count, label: number of VIP members, sql: "COUNT(*) FILTER (WHERE is_vip)",
+     description: VIP members}
