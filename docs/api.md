@@ -1,0 +1,152 @@
+# Ask API (final phase)
+
+Owner: Het Prajapati · Task assigner v3, section 4.4 and assignment 4 · Code: `src/nsh_pipeline/api/` · Settings:
+`params.yaml → api`
+
+The API between the Streamlit app (and any other client) and the platform. A question becomes an answer with SQL,
+table, chart spec and summary; a swipe becomes a denial-risk score. Every request is tied to a signed-in user and
+writes one audit line.
+
+```bash
+python -m nsh_pipeline.api.app --params params.yaml --port 8080      # http://127.0.0.1:8080/docs (OpenAPI)
+pytest tests/api
+```
+
+## Who is asking: identity and roles
+
+| | Local | Cloud Run (behind Identity-Aware Proxy) |
+|---|---|---|
+| Identity | `api.dev_user` (the header is ignored) | IAP's `X-Goog-Authenticated-User-Email: accounts.google.com:<email>` (`api.trust_iap_header: true`) |
+| Role | `api.users[<email>].role` | same |
+
+Roles are assigned server-side, never by the request: **internal** (all clients), **broker** and **client** (only
+their `client_ids`). Not signed in → 401; signed in without a role → 403. The API passes the user's role and client
+scope to the engine; tenant filtering is enforced after the LLM by the SQL validator (Raj).
+
+## Engines behind /ask
+
+| `api.engine` | What answers | Use |
+|---|---|---|
+| `nl2sql` | Kalpan's fine-tuned engine (`nsh_pipeline.nl2sql.engine.ask`, section 4.2) | the product, once merged |
+| `golden` | the golden question's SQL run on the read-only warehouse | building and demoing the app before the LLM exists; internal users only (it has no tenant filter) |
+| `fake` | canned answers | tests (offline) |
+
+The API reads the engine's answer by field name (Kalpan's `Answer`), so swapping the engine changes nothing else.
+On data-v2.0 the `golden` engine answers all 198 golden questions; 193 get a chart (91 metric, 78 bar, 24 line) and
+5 are tables (mixed units, two categories, 60 clients, the MLR report).
+
+## POST /ask
+
+Request:
+
+```json
+{"question": "What is the swipe denial rate for each service category?", "history": []}
+```
+
+`history` (optional, at most 10 turns of `{"role": "user" | "assistant", "content": ...}`) answers a clarifying
+question.
+
+Response (`status: ok`):
+
+```json
+{
+  "request_id": "5f1c2a9e0b7d4c3e8a6f1d2b3c4e5f60",
+  "question": "What is the swipe denial rate for each service category?",
+  "status": "ok",
+  "clarification": null,
+  "sql": "SELECT service_category, AVG(CASE WHEN status = 'Denied' THEN 1.0 ELSE 0.0 END) AS denial_rate FROM swipes_view GROUP BY service_category ORDER BY service_category",
+  "columns": ["service_category", "denial_rate"],
+  "rows": [["Dental", 0.173], ["Drugs & Medicine", 0.067], ["Medical", 0.082], ["Vision", 0.141]],
+  "row_count": 4,
+  "truncated": false,
+  "chart": {"type": "bar", "x": "service_category", "y": ["denial_rate"], "title": "denial rate by service category"},
+  "summary": "Denial rate is highest for Dental (17.3%) and lowest for Drugs & Medicine (6.7%), across 4 service category values.",
+  "model": "qwen2.5-coder-7b-nsh-lora:v3",
+  "model_digest": "sha256:…",
+  "prompt_version": "p3",
+  "data_version": "data-v2.0",
+  "latency_ms": 2140.5,
+  "cached": false,
+  "reasons": [],
+  "error": null
+}
+```
+
+Other statuses (same fields; no rows, chart `none`, no summary):
+
+| `status` | Filled | Example |
+|---|---|---|
+| `clarify` | `clarification` | `"Best by which metric: denial rate or volume?"` |
+| `refused` | `reasons` | `["the question asks for member SSNs (PHI)"]` |
+| `failed` | `error` | `"SQL did not run after one repair"`; an engine crash is `"The engine failed; the error is logged."` |
+
+- **Chart** (`chart.type`), chosen from the result's shape: `metric` (one row), `line` (a time column and 1–3 numbers
+  of one unit), `bar` (one category, one number, ≤ 30 rows), `grouped_bar` (one category, 2–3 numbers of one unit),
+  `table` (anything else), `none` (no rows). Numbers of different units (rate, money, count) never share an axis.
+- **Summary**: a template filled from the result. The numbers-in-text check rejects any summary that quotes a number
+  not in the table; it then falls back to the row count. The LLM never writes numbers.
+- **Rows** are capped at `api.max_rows`; `row_count` keeps the full count and `truncated` says so.
+- **Cache**: `ok` answers are reused for the same normalized question, role, client scope, engine and data version
+  for `api.cache_ttl_seconds` (`cached: true`, new `request_id`). Questions with history are never cached.
+
+## POST /predict
+
+The production swipe-denial model (phase 2) as a service. Only roles in `api.predict_roles` (default: internal) get
+scores; others get 403. The input is exactly the model's `FEATURE_COLUMNS`. Any other field, such as a member name
+or id, is rejected (422), so a risk score is never returned next to a member's identity.
+
+```json
+{"instances": [{"amount_usd": 120.0, "plan_deductible": 3000.0, "tenure_days": 90, "prior_denials_90d": 1,
+                "service_month": 6, "service_category": "Dental", "coverage_tier": "EE", "carrier": "Aetna",
+                "age_band": "26-34", "group_size_bucket": "10-24", "state": "CA", "is_debit_card": true}]}
+```
+
+```json
+{"model_version": "v20261204-174812-d665dfd", "model_name": "logistic_regression", "threshold": 0.4312,
+ "predictions": [{"denial_probability": 0.512731, "predicted_denied": true}]}
+```
+
+- **Which model:** the registry's production version (`registry/production.json` locally, GCP Artifact Registry on
+  Cloud Run). The bundle is fetched and unpacked at startup. The threshold is the production record's (chosen on
+  validation with `model_validation.threshold_method`), else the bundle's `bias.json`.
+  `api.denial_model_dir` serves a local model folder instead.
+- No production model → 503; more than `api.predict_max_instances` swipes → 413.
+
+## POST /feedback
+
+```json
+{"request_id": "5f1c2a9e0b7d4c3e8a6f1d2b3c4e5f60", "rating": "down", "comment": "wrong month"}
+```
+→ `{"status": "recorded", "request_id": "5f1c2a9e…"}`. Stored with the user and role (`api.feedback_file` locally;
+Firestore on Cloud Run).
+
+## GET /health and GET /metrics
+
+```json
+{"status": "ok", "engine": "nl2sql", "data_version": "data-v2.0",
+ "denial_model": {"version": "v20261204-174812-d665dfd", "model_name": "logistic_regression", "threshold": 0.4312,
+                  "source": "registry:gcp"}}
+```
+
+`/metrics` is the Prometheus text format: `nsh_ask_requests_total{status}`, `nsh_ask_latency_seconds` (histogram),
+`nsh_ask_cache_hits_total`, `nsh_predict_requests_total{outcome}`, `nsh_predict_instances_total`,
+`nsh_feedback_total{rating}`.
+
+## Audit line
+
+One JSON line per `/ask`, `/predict` and `/feedback` on the `nsh_pipeline.audit` logger (stdout; Cloud Logging parses
+it). Result values never appear in it.
+
+```json
+{"timestamp": "2026-12-04T17:55:02.311+00:00", "event": "ask", "request_id": "5f1c2a9e…",
+ "user_id": "analyst@example.com", "role": "internal", "question": "What is the swipe denial rate for each service category?",
+ "status": "ok", "sql_executed": "SELECT service_category, …", "row_count": 4, "model": "qwen2.5-coder-7b-nsh-lora:v3",
+ "prompt_version": "p3", "latency_ms": 2140.5}
+```
+
+## Coming next (same owner)
+
+| Endpoint / file | Contract |
+|---|---|
+| `GET/POST /reports`, `POST /reports/{id}/schedule` | saved reports (question + SQL + chart) that re-run deterministically; schedules in Firestore, run by Cloud Scheduler (Hiral) and emailed |
+| `reports/fairness/fairness.json` | LLM accuracy per slice (domain, client segment: state, group size, VIP; role; phrasing), largest gap per slice, flagged slices, `passed` |
