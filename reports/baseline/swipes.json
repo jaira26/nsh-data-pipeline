@@ -1,18 +1,18 @@
 {
   "table": "swipes",
-  "row_count": 4881,
+  "row_count": 16431,
   "columns": {
     "swipe_id": {
       "kind": "text",
       "null_count": 0,
       "null_rate": 0.0,
-      "distinct": 4881
+      "distinct": 16431
     },
     "member_id": {
       "kind": "text",
       "null_count": 0,
       "null_rate": 0.0,
-      "distinct": 1192
+      "distinct": 1161
     },
     "client_id": {
       "kind": "text",
@@ -24,13 +24,13 @@
       "kind": "text",
       "null_count": 0,
       "null_rate": 0.0,
-      "distinct": 1192
+      "distinct": 1161
     },
     "service_date": {
       "kind": "datetime",
       "null_count": 0,
       "null_rate": 0.0,
-      "min": "2025-01-01T00:00:00+00:00",
+      "min": "2022-07-01T00:00:00+00:00",
       "max": "2025-06-15T00:00:00+00:00"
     },
     "amount_usd": {
@@ -38,29 +38,29 @@
       "null_count": 0,
       "null_rate": 0.0,
       "min": 5.0,
-      "max": 1653.41,
-      "mean": 125.276974,
-      "std": 154.79901,
-      "median": 75.97
+      "max": 2761.78,
+      "mean": 122.705307,
+      "std": 158.023441,
+      "median": 73.56
     },
     "paid_usd": {
       "kind": "number",
       "null_count": 0,
       "null_rate": 0.0,
       "min": 0.0,
-      "max": 1653.41,
-      "mean": 101.023085,
-      "std": 141.395896,
-      "median": 56.94
+      "max": 2458.78,
+      "mean": 99.095667,
+      "std": 142.149993,
+      "median": 56.95
     },
     "denied_usd": {
       "kind": "number",
       "null_count": 0,
       "null_rate": 0.0,
       "min": 0.0,
-      "max": 1557.63,
-      "mean": 18.347601,
-      "std": 85.016961,
+      "max": 2761.78,
+      "mean": 17.758769,
+      "std": 89.871601,
       "median": 0.0
     },
     "status": {
@@ -71,23 +71,23 @@
       "top": [
         {
           "value": "Approved",
-          "count": 4055,
-          "share": 0.830772
+          "count": 13809,
+          "share": 0.840424
         },
         {
           "value": "Denied",
-          "count": 500,
-          "share": 0.102438
+          "count": 1530,
+          "share": 0.093117
         },
         {
           "value": "Pended",
-          "count": 174,
-          "share": 0.035648
+          "count": 611,
+          "share": 0.037186
         },
         {
           "value": "Partial",
-          "count": 152,
-          "share": 0.031141
+          "count": 481,
+          "share": 0.029274
         }
       ],
       "top_complete": true
@@ -100,23 +100,23 @@
       "top": [
         {
           "value": "Medical",
-          "count": 2686,
-          "share": 0.550297
+          "count": 8947,
+          "share": 0.54452
         },
         {
           "value": "Drugs & Medicine",
-          "count": 1197,
-          "share": 0.245237
+          "count": 4188,
+          "share": 0.254884
         },
         {
           "value": "Dental",
-          "count": 624,
-          "share": 0.127843
+          "count": 1992,
+          "share": 0.121234
         },
         {
           "value": "Vision",
-          "count": 374,
-          "share": 0.076624
+          "count": 1304,
+          "share": 0.079362
         }
       ],
       "top_complete": true
@@ -125,19 +125,19 @@
       "kind": "bool",
       "null_count": 0,
       "null_rate": 0.0,
-      "true_rate": 0.927269
+      "true_rate": 0.918508
     },
     "needs_substantiation": {
       "kind": "bool",
       "null_count": 0,
       "null_rate": 0.0,
-      "true_rate": 0.021307
+      "true_rate": 0.020327
     },
     "ticket_number": {
       "kind": "text",
-      "null_count": 4777,
-      "null_rate": 0.978693,
-      "distinct": 104
+      "null_count": 16097,
+      "null_rate": 0.979673,
+      "distinct": 334
     }
   }
 }

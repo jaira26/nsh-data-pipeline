@@ -21,6 +21,11 @@ SURFACE = "#fcfcfb"
 TEXT, TEXT_2, GRID = "#0b0b0b", "#52514e", "#e6e5e0"
 
 
+def _rel_min_diff(settings: dict) -> str:
+    """The ratio rule's minimum gap in points, e.g. "2" (0 when params.yaml does not set it)."""
+    return f"{float(settings.get('rel_min_diff_pts', 0)):g}"
+
+
 def pct(rate: float) -> str:
     return f"{rate * 100:.1f}%"
 
@@ -133,8 +138,8 @@ def _summary_section(result: dict, params: dict) -> list[str]:
     roots = flagged[flagged["explained_by"].isna()]
     if roots.empty:
         lines.append(f"- **No slice is flagged.** Every slice with at least {settings['min_n']} swipes is within "
-                     f"{settings['abs_diff_pts']} points and {settings['rel_ratio']}× of the overall rate, "
-                     "or its gap is not significant.")
+                     f"{settings['abs_diff_pts']} points of the overall rate and within {settings['rel_ratio']}× of it "
+                     f"(or less than {_rel_min_diff(settings)} points above it), or its gap is not significant.")
     for row in roots.to_dict("records"):
         lines.append(f"- **Flagged: {_slice_name(row)}** ({METRIC_LABELS[row['metric']].lower()} {pct(row['rate'])} "
                      f"vs {pct(row['overall'])} overall, {row['diff_pts']:+.1f} pts, {row['ratio']:.1f}×, "
@@ -168,8 +173,9 @@ def _method_section(settings: dict, dims: list[str]) -> list[str]:
         "Denied), substantiation rate (share of paid debit-card swipes that need substantiation) and average paid per "
         "swipe (descriptive only, since amounts depend on the plan).",
         "- **Flag rule** (`params.yaml → bias`): a slice is flagged when its rate is higher than the overall rate "
-        f"by more than {settings['abs_diff_pts']} percentage points or {settings['rel_ratio']}×, it has at least "
-        f"{settings['min_n']} swipes, and a one-sided Fisher exact test against all other swipes gives "
+        f"by more than {settings['abs_diff_pts']} percentage points, or by more than {settings['rel_ratio']}× with a "
+        f"gap of at least {_rel_min_diff(settings)} points (a 1.5× gap on a rare outcome can be under a point), it has "
+        f"at least {settings['min_n']} swipes, and a one-sided Fisher exact test against all other swipes gives "
         f"p < {settings['alpha']} divided by the number of slices tested (Bonferroni correction: dozens of slices are "
         "tested at once, so without it chance gaps get flagged). A lower-than-overall rate is not flagged: it is no "
         "burden on the group.",
@@ -312,7 +318,8 @@ def _assumptions_section(settings: dict) -> list[str]:
         "100-249, 250+. Other cut-offs would merge or split the `group_size_bucket` slices.",
         f"- **The 40-hour ticket SLA is an assumption** ([decision #4]({DECISIONS_URL})). This report slices swipes, "
         "not tickets, so it does not use the SLA; a future fairness view of SLA breaches would inherit it.",
-        f"- The flag thresholds ({settings['abs_diff_pts']} pts, {settings['rel_ratio']}×, n ≥ {settings['min_n']}, "
+        f"- The flag thresholds ({settings['abs_diff_pts']} pts, {settings['rel_ratio']}× with ≥ "
+        f"{_rel_min_diff(settings)} pts, n ≥ {settings['min_n']}, "
         f"p < {settings['alpha']} before Bonferroni) are our defaults ([decisions #16–#20]({DECISIONS_URL})); "
         "change them in `params.yaml → bias`.",
         "- The data is synthetic: rates reflect the generator, so this report demonstrates the method and says nothing "

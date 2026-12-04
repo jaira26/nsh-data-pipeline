@@ -1,6 +1,6 @@
 {
   "table": "reserves",
-  "row_count": 360,
+  "row_count": 1842,
   "columns": {
     "client_id": {
       "kind": "text",
@@ -12,18 +12,18 @@
       "kind": "datetime",
       "null_count": 0,
       "null_rate": 0.0,
-      "min": "2025-01-01T00:00:00+00:00",
+      "min": "2022-07-01T00:00:00+00:00",
       "max": "2025-06-01T00:00:00+00:00"
     },
     "balance_usd": {
       "kind": "number",
       "null_count": 0,
       "null_rate": 0.0,
-      "min": 6154.17,
-      "max": 113606.7,
-      "mean": 34887.456167,
-      "std": 15690.414025,
-      "median": 34277.73
+      "min": 6165.21,
+      "max": 472307.32,
+      "mean": 54735.056938,
+      "std": 49653.81142,
+      "median": 44274.655
     },
     "reserves_billed_usd": {
       "kind": "number",
@@ -31,19 +31,19 @@
       "null_rate": 0.0,
       "min": 136.45,
       "max": 26406.4,
-      "mean": 3677.140611,
-      "std": 5004.122589,
-      "median": 2070.615
+      "mean": 2766.724658,
+      "std": 3722.565775,
+      "median": 1650.19
     },
     "claims_paid_usd": {
       "kind": "number",
       "null_count": 0,
       "null_rate": 0.0,
       "min": 0.0,
-      "max": 17347.4,
-      "mean": 1369.704667,
-      "std": 2233.894739,
-      "median": 669.795
+      "max": 10113.82,
+      "mean": 883.95272,
+      "std": 1241.365117,
+      "median": 491.035
     },
     "return_of_reserve_usd": {
       "kind": "number",

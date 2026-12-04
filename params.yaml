@@ -2,6 +2,7 @@
 seed: 42
 scale: small                   # small | full
 reference_date: "2025-06-15"   # "as of" date for generated data and preprocessing
+history_months: 36             # generator 2.0 (data-v2.0): 36 months of history; unset = generator 1.1
 
 scales:
   small:                       # fast: CI, tests, grading
@@ -30,12 +31,13 @@ inject_issues:
 # Where data acquisition downloads the raw dataset from (a GitHub Release asset).
 # Leave url empty to generate the data locally from the seed instead.
 dataset:
-  url: "https://github.com/jaira26/nsh-data-pipeline/releases/download/data-v1.1/nsh-raw-small-v1.1.tar.gz"
-  sha256: "dfe340b8773d57a76ba3d205ac60d3ba55af0464bc332bc5d0334391c9f106c0"
+  url: "https://github.com/jaira26/nsh-data-pipeline/releases/download/data-v2.0/nsh-raw-small-v2.0.tar.gz"
+  sha256: "11cabcaac4433f9b6785edc46be14dc828c8aa588db48b9d8dc2e8a0b5c4b3f2"
 
 # Bias detection by data slicing (M5). Swipe outcomes (denial rate, substantiation rate) are
 # compared across the client and member subgroups below. A slice is flagged when it is worse off
-# than the overall rate by more than abs_diff_pts percentage points or rel_ratio times, has at
+# than the overall rate by more than abs_diff_pts percentage points, or by more than rel_ratio times
+# with a gap of at least rel_min_diff_pts points, has at
 # least min_n rows (smaller slices are reported as "too small to judge"), and the gap is
 # significant: one-sided Fisher exact test against all other rows, p < alpha / number of slices
 # tested (Bonferroni, since dozens of slices are tested at once).
@@ -43,6 +45,7 @@ bias:
   min_n: 30
   abs_diff_pts: 10
   rel_ratio: 1.5
+  rel_min_diff_pts: 2   # the ratio rule also needs this gap: 1.5x of a 2.5% rate is only 1.25 pts
   alpha: 0.01
   slices:
     clients: [state, group_size_bucket, status]   # client_type is mostly null: not sliced
@@ -84,7 +87,7 @@ validation:
       value: Denied
 
 
-# How likely a swipe is to be denied (generator, from data-v1.1).
+# How likely a swipe is to be denied (generator, from data-v1.1; unchanged in data-v2.0).
 # Effects add up on the log-odds scale; probability = 1 / (1 + exp(-total)).
 # No effect for state, age, gender or VIP: the clean data is fair by design.
 denial_model:
@@ -101,8 +104,8 @@ denial_model:
 
 # Model training set (phase 2): built from data/processed, split by service date.
 training_data:
-  validation_start: "2025-05-01"   # train = before this date
-  test_start: "2025-06-01"         # validation = May; test = from this date
+  validation_start: "2025-03-01"   # train = before this date
+  test_start: "2025-04-01"         # validation = March; test = Apr 1 - Jun 15
   out_dir: data/training
 
 # Model training, tuning and selection (phase 2, Kalpan). See docs/model_training.md.
@@ -144,8 +147,10 @@ model:
 model_validation:
   seed: 42
   # Decision threshold, chosen on the VALIDATION split only (the test split is scored once, never tuned on).
-  threshold_method: best_f1        # best_f1 | target_precision
-  target_precision: 0.30           # used by target_precision: highest recall with validation precision >= this
+  # target_precision 0.20 (2x the ~10% denial rate): on data-v2.0 best_f1 picks ~0.72 and catches only a quarter
+  # of denials (test recall 0.24-0.26 < min_recall). Also used by model_bias, so bias.json and the registry agree.
+  threshold_method: target_precision   # best_f1 | target_precision
+  target_precision: 0.20           # used by target_precision: highest recall with validation precision >= this
   # Gate on the TEST split: every metric must reach its minimum (null = not checked), else exit code 1.
   # data-v1.1 small scale: chance is ROC-AUC 0.5 / PR-AUC 0.13 (the denial rate); the selected model scores
   # 0.71 / 0.35 and the weakest candidate 0.67 / 0.23. The minimums sit between chance and the weakest candidate.

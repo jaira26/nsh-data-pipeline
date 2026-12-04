@@ -99,21 +99,27 @@ def slice_table(swipes: pd.DataFrame, dims: list[str], metrics=RATE_METRICS) -> 
 
 
 def flag_slices(table: pd.DataFrame, min_n: int, abs_diff_pts: float, rel_ratio: float, alpha: float,
-                n_tests: int | None = None) -> pd.DataFrame:
+                n_tests: int | None = None, rel_min_diff_pts: float = 0.0) -> pd.DataFrame:
     """Add diff_pts, ratio and a verdict per slice: "flagged", "too small to judge" or "ok".
 
     Only the worse-off direction is flagged: a higher denial or substantiation rate is a burden
-    on that group, a lower one is not. A flag also needs the gap to be significant. Dozens of
-    slices are tested at once, so alpha is Bonferroni-corrected: divided by `n_tests`, by default
-    the number of slices with at least min_n rows. Without it, clean data from 30 seeds produced
-    15 chance flags; with it (and the exact test), 1.
+    on that group, a lower one is not. A slice is worse off when its rate is more than
+    abs_diff_pts points above overall, or more than rel_ratio times overall with a gap of at least
+    rel_min_diff_pts points. The last condition matters for rare outcomes: at a 2.5% substantiation
+    rate, 1.5x is a 1.25-point gap, within chance for a slice of a thousand swipes.
+    A flag also needs the gap to be significant. Dozens of slices are tested at once, so alpha is
+    Bonferroni-corrected: divided by `n_tests`, by default the number of slices with at least min_n
+    rows. Without it, clean data from 30 seeds produced 15 chance flags; with it (and the exact
+    test), 1. On data-v2.0 (36 months) that remaining chance flag was substantiation for group size
+    1-9 on seed 42 (4.0% vs 2.5%, a 1.5-point gap); the 2-point minimum removes it.
     """
     out = table.copy()
     out["diff_pts"] = (out["rate"] - out["overall"]) * 100
     out["ratio"] = out["rate"] / out["overall"].replace(0, np.nan)
     out["excess"] = out["n"] * (out["rate"] - out["rest_rate"].fillna(out["overall"]))  # extra outcome-1 rows
     tested = out["n"].ge(min_n)
-    out["worse"] = out["diff_pts"].gt(abs_diff_pts) | out["ratio"].gt(rel_ratio)
+    out["worse"] = out["diff_pts"].gt(abs_diff_pts) | (out["ratio"].gt(rel_ratio)
+                                                       & out["diff_pts"].ge(rel_min_diff_pts))
     significant = out["p_value"].lt(alpha / max(n_tests or int(tested.sum()), 1))
     out["verdict"] = np.select([~tested, out["worse"] & significant], ["too small to judge", "flagged"], default="ok")
     return out
@@ -161,6 +167,7 @@ def top_flag(slices: pd.DataFrame):
 def analyse(tables: dict[str, pd.DataFrame], settings: dict) -> dict:
     """Join, slice, flag and explain; mitigate the strongest flag by reweighing."""
     thresholds = {key: settings[key] for key in THRESHOLD_KEYS}
+    thresholds["rel_min_diff_pts"] = float(settings.get("rel_min_diff_pts", 0.0))  # optional: absent = no minimum
     swipes, dims, join = join_swipes(tables["swipes"], tables["clients"], tables["members"],
                                      settings["slices"]["clients"], settings["slices"]["members"])
     slices = explain_proxies(swipes, flag_slices(slice_table(swipes, dims), **thresholds), thresholds)

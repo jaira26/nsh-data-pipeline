@@ -20,7 +20,7 @@ pytest tests/modeling/test_fairness.py tests/modeling/test_fairness_metrics.py
 One command writes everything:
 
 ```
-models/candidates/*  ──► threshold = best F1 on validation ──► per-slice audit on validation + test
+models/candidates/*  ──► threshold on validation (model_validation policy) ──► per-slice audit on validation + test
                                                                   │
           candidate fails on validation? ──► reweigh train rows on the flagged slice, refit (tuned params)
                                               ──► models_mitigated/candidates/<name>_reweighed/ ──► audit again
@@ -108,7 +108,7 @@ Always present: `per_slice_metrics`, `max_disparity`, `mitigation_applied`, `pas
 | `base_model`, `mitigation_applied` | the family it came from; `null` or `{method, slice, effective_n, weight_min/max, train gap before/after, …}` |
 | `passed` | selected model passes the gate on the **test** split |
 | `selection_reason` | one sentence, e.g. which better-scoring candidates failed the gate |
-| `threshold` | the selected model's decision threshold (best F1 on validation) |
+| `threshold` | the selected model's decision threshold, chosen on validation with `model_validation.threshold_method` |
 | `gate` | limits, `min_support`, `alpha`, number of tests and corrected alpha, slice columns |
 | `overall`, `performance` | the selected model's overall rates on test; PR-AUC, ROC-AUC, precision, recall, F1 on validation and test |
 | `max_disparity` | per slice and metric: largest gap between two judged groups (`gap_pts`, worst/best group and value, groups too small), the metric's gate `limit_pts` (`null` = reported only) and the `flagged_groups` |
@@ -198,7 +198,7 @@ model can be loaded with `mlflow.sklearn.load_model("runs:/<selected_model_mlflo
 ## For the other owners
 
 - **Kalpan (training):** `models/best/` is unchanged. Training's ranking is the input to the fairness-aware ranking.
-- **Raj (validation):** this stage re-derives each candidate's threshold with the same best-F1-on-validation rule as
+- **Raj (validation):** this stage re-derives each candidate's threshold with the same policy (`model_validation.threshold_method`) as
   `validation.json → threshold`. The selected model may be a mitigated one; run
   `python -m nsh_pipeline.modeling.evaluate --model-dir <bias.json → selected_model_dir>` to validate it.
 - **Hiral (registry, CI):** register `bias.json → selected_model_dir`, and only when both `bias.json → passed` and the

@@ -115,6 +115,9 @@ def test_clean_data_passes_and_writes_every_output(clean_setup, tmp_path):
     assert set(saved["max_disparity"]) == set(saved["gate"]["slice_columns"])
     assert {r["slice"] for r in saved["per_slice_metrics"]} == set(saved["gate"]["slice_columns"])
     assert not (tmp_path / "mitigated" / "candidates").exists()
+    # the DVC output folder exists even when nothing is reweighed (data-v2.0: every candidate passes)
+    index = json.loads((tmp_path / "mitigated" / fairness.MITIGATED_INDEX).read_text(encoding="utf-8"))
+    assert index["mitigated"] == {}
 
     out = tmp_path / "reports" / "bias"
     for file in (REPORT_MD, SLICE_CSV, SCATTER_PNG, *(f"slices_{c}.png" for c in saved["gate"]["slice_columns"])):
@@ -145,6 +148,9 @@ def test_planted_skew_is_detected_mitigated_and_a_fair_model_selected(skewed_set
 
     selected = report["selected_model"]
     assert selected.endswith("_reweighed")
+    index = json.loads((tmp_path / "mitigated" / fairness.MITIGATED_INDEX).read_text(encoding="utf-8"))["mitigated"]
+    assert set(index) == {"logistic_regression_reweighed", "random_forest_reweighed"}
+    assert all(entry["slice"] == "state" for entry in index.values())
     assert report["passed"] is True
     assert report["mitigation_applied"]["method"] == "reweighing"
     assert report["mitigation_applied"]["train_denial_gap_after_pts"] == pytest.approx(0.0, abs=1e-6)
@@ -254,6 +260,24 @@ def test_settings_defaults_and_validation():
         fairness.bias_settings({"model_bias": {"max_gap_pts": {"recall": None}}})
     with pytest.raises(ValueError, match="mitigation method"):
         fairness.bias_settings({"model_bias": {"mitigation": {"method": "threshold_optimizer"}}})
+
+
+def test_threshold_follows_model_validation_policy(clean_setup):
+    """bias.json (and so the registry) must use the validation gate's threshold policy, not always best F1."""
+    from nsh_pipeline.modeling.evaluate import choose_threshold
+
+    data_dir, models_dir = clean_setup
+    model = fairness.load_candidates(models_dir)["logistic_regression"][0]
+    splits = {name: load_split(name, data_dir) for name in SPLITS}
+    val_scores = fairness.scores(model, splits["validation"])
+    val_labels = fairness.labels(splits["validation"])
+    for method, target in (("best_f1", 0.30), ("target_precision", 0.20)):
+        settings = fairness.bias_settings({"model_validation": {"threshold_method": method,
+                                                                 "target_precision": target}})
+        assert (settings["threshold_method"], settings["target_precision"]) == (method, target)
+        expected, _ = choose_threshold(val_labels, val_scores, method, target)
+        assert fairness.assess(model, splits, settings)["threshold"] == pytest.approx(expected)
+    assert fairness.bias_settings({})["threshold_method"] == "best_f1"   # default unchanged
 
 
 def test_missing_models_or_slice_columns_fail_clearly(clean_setup, tmp_path):
