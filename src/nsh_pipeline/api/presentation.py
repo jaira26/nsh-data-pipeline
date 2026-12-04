@@ -67,9 +67,16 @@ def label(column: str) -> str:
     return column.replace("_", " ")
 
 
+MONTH_START = re.compile(r"^(\d{4})-(\d{2})(-01)?$")
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
 def fmt(column: str, value) -> str:
-    """A cell as the summary writes it: rates as %, money as $, counts with thousands separators."""
+    """A cell as the summary writes it: rates as %, money as $, counts with separators, months as "Jul 2022"."""
     if not is_number(value):
+        month = MONTH_START.match(value) if isinstance(value, str) else None
+        if month and 1 <= int(month.group(2)) <= 12:
+            return f"{MONTHS[int(month.group(2)) - 1]} {month.group(1)}"
         return str(value)
     name = column.lower()
     if any(word in name for word in RATE_WORDS) and -1 <= value <= 1:
@@ -109,7 +116,7 @@ def summarize(columns: list[str], rows: list[list], row_count: int, chart: dict)
         return "The query returned no rows."
     index = {c: i for i, c in enumerate(columns)}
     if kind == "metric":
-        context = ", ".join(str(rows[0][index[c]]) for c in columns if c not in chart["y"])
+        context = ", ".join(fmt(c, rows[0][index[c]]) for c in columns if c not in chart["y"])
         values = "; ".join(f"{label(c)}: {fmt(c, rows[0][index[c]])}" for c in chart["y"])
         return (f"{context}: {values}." if context else f"{values[0].upper()}{values[1:]}.")
     if kind in ("bar", "grouped_bar"):
@@ -129,9 +136,27 @@ def summarize(columns: list[str], rows: list[list], row_count: int, chart: dict)
                         key=lambda p: str(p[0]))
         first, last = points[0], points[-1]
         periods = f" ({len(points):,} periods)" if len(points) == len(rows) else ""
-        return (f"{label(y).capitalize()} went from {fmt(y, first[1])} in {first[0]} to {fmt(y, last[1])} in "
-                f"{last[0]}{periods}.")
-    return f"{row_count:,} rows."
+        return (f"{label(y).capitalize()} went from {fmt(y, first[1])} in {fmt(x, first[0])} to {fmt(y, last[1])} "
+                f"in {fmt(x, last[0])}{periods}.")
+    return _table_summary(columns, rows, row_count, index)
+
+
+def _table_summary(columns: list[str], rows: list[list], row_count: int, index: dict) -> str:
+    """A table over time (e.g. the MLR report): how its headline measure moved; otherwise the row count."""
+    kinds = column_kinds(columns, rows)
+    times = [c for c in columns if kinds[c] == "time"]
+    numbers = [c for c in columns if kinds[c] == "number"]
+    if len(times) != 1 or not numbers or len(rows) < 2:
+        return f"{row_count:,} rows."
+    rates = [c for c in numbers if unit(c, [row[index[c]] for row in rows]) == "rate"]
+    y, x = (rates or numbers)[-1 if rates else 0], times[0]
+    points = sorted(((row[index[x]], row[index[y]]) for row in rows if is_number(row[index[y]])),
+                    key=lambda p: str(p[0]))
+    if len(points) < 2:
+        return f"{row_count:,} rows."
+    (first_x, first_y), (last_x, last_y) = points[0], points[-1]
+    return (f"{label(y).capitalize()} went from {fmt(y, first_y)} in {fmt(x, first_x)} to {fmt(y, last_y)} in "
+            f"{fmt(x, last_x)}; {row_count:,} rows.")
 
 
 def _tokens(text: str) -> set[str]:

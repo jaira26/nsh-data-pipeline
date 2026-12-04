@@ -256,3 +256,41 @@ api:
   denial_model_dir: null           # null = registry production model; or a model folder for local work
   denial_reports_dir: reports/model   # threshold for denial_model_dir: bias.json, else validation.json
   feedback_file: data/api/feedback.jsonl
+  reports_file: data/api/reports.json   # saved reports + schedules (local; Firestore on Cloud Run)
+  report_templates:                # the report types users start from (golden questions; MLR first)
+    - name: Monthly MLR report
+      domain: reserves
+      question: "Produce the monthly MLR report for the first half of 2025: member months, premium, claims paid, premium PMPM, claims PMPM and medical loss ratio for each month."
+    - name: Medical loss ratio by state
+      domain: reserves
+      question: "What was the medical loss ratio by state for the first half of 2025?"
+    - name: Swipe denial rate by service category
+      domain: cards
+      question: "What is the swipe denial rate for each service category?"
+    - name: Swipe denial rate by month
+      domain: cards
+      question: "What was the swipe denial rate in each month?"
+    - name: Substantiation rate by service category
+      domain: cards
+      question: "What is the substantiation rate by service category?"
+    - name: Open claims by aging bucket
+      domain: claims
+      question: "How many open claims are in each aging bucket?"
+    - name: Ticket SLA breach rate by priority
+      domain: support
+      question: "What is the SLA breach rate by priority?"
+    - name: Admin fee revenue by month
+      domain: billing
+      question: "What was our admin fee revenue each month in the first half of 2025?"
+    - name: Monthly premium by carrier
+      domain: eligibility
+      question: "What is the total monthly premium by carrier?"
+    - name: Enrolled members by coverage tier
+      domain: eligibility
+      question: "How many enrolled members are there in each coverage tier?"
+    - name: Claims per member per month
+      domain: reserves
+      question: "What were the claims per member per month, month by month?"
+    - name: Premium billed by group size
+      domain: billing
+      question: "What is the premium billed by client group size?"

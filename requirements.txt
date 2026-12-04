@@ -18,6 +18,8 @@ alembic==1.20.1
     # via
     #   mlflow
     #   optuna
+altair==6.3.0
+    # via streamlit
 amqp==5.4.1
     # via kombu
 annotated-doc==0.0.6
@@ -34,6 +36,7 @@ anyio==4.16.0
     #   httpx2
     #   mlflow-skinny
     #   starlette
+    #   streamlit
 appdirs==1.4.4
     # via iterative-telemetry
 asyncssh==2.24.1
@@ -45,6 +48,8 @@ attrs==26.1.0
     #   aiohttp
     #   dvc
     #   dvc-data
+    #   jsonschema
+    #   referencing
     #   sqltrie
 billiard==4.3.1
     # via celery
@@ -77,6 +82,7 @@ click==8.5.0
     #   flask
     #   gto
     #   mlflow-skinny
+    #   streamlit
     #   uvicorn
 click-didyoumean==0.3.1
     # via celery
@@ -159,6 +165,8 @@ dvc-task==0.40.2
     # via dvc
 entrypoints==0.4.2
     # via gto
+et-xmlfile==2.0.0
+    # via openpyxl
 fairlearn==0.15.0
     # via nsh-pipeline (pyproject.toml)
 faker==40.43.0
@@ -294,11 +302,20 @@ iniconfig==2.3.1
 iterative-telemetry==0.0.10
     # via dvc
 itsdangerous==2.2.0
-    # via flask
+    # via
+    #   flask
+    #   streamlit
 jinja2==3.1.6
-    # via flask
+    # via
+    #   altair
+    #   flask
+    #   pydeck
 joblib==1.6.0
     # via scikit-learn
+jsonschema==4.26.0
+    # via altair
+jsonschema-specifications==2025.9.1
+    # via jsonschema
 kiwisolver==1.5.1
     # via matplotlib
 kombu==5.6.2
@@ -348,6 +365,7 @@ mypy-extensions==1.1.0
     # via typing-inspect
 narwhals==2.27.1
     # via
+    #   altair
     #   fairlearn
     #   lightgbm
     #   scikit-learn
@@ -371,10 +389,12 @@ numpy==2.3.5 ; platform_machine == 'x86_64' and sys_platform == 'darwin'
     #   optuna
     #   pandas
     #   pandera
+    #   pydeck
     #   scikit-learn
     #   scipy
     #   shap
     #   skops
+    #   streamlit
 numpy==2.4.6 ; (python_full_version < '3.12' and platform_machine != 'x86_64') or (python_full_version < '3.12' and sys_platform != 'darwin')
     # via
     #   nsh-pipeline (pyproject.toml)
@@ -387,10 +407,12 @@ numpy==2.4.6 ; (python_full_version < '3.12' and platform_machine != 'x86_64') o
     #   optuna
     #   pandas
     #   pandera
+    #   pydeck
     #   scikit-learn
     #   scipy
     #   shap
     #   skops
+    #   streamlit
 numpy==2.5.4 ; (python_full_version >= '3.12' and platform_machine != 'x86_64') or (python_full_version >= '3.12' and sys_platform != 'darwin')
     # via
     #   nsh-pipeline (pyproject.toml)
@@ -403,16 +425,20 @@ numpy==2.5.4 ; (python_full_version >= '3.12' and platform_machine != 'x86_64') 
     #   optuna
     #   pandas
     #   pandera
+    #   pydeck
     #   scikit-learn
     #   scipy
     #   shap
     #   skops
+    #   streamlit
 oauthlib==4.0.0
     # via requests-oauthlib
 omegaconf==2.3.1
     # via
     #   dvc
     #   hydra-core
+openpyxl==3.1.5
+    # via nsh-pipeline (pyproject.toml)
 opentelemetry-api==1.45.1
     # via
     #   fastapi
@@ -439,6 +465,7 @@ orjson==3.13.0 ; implementation_name == 'cpython'
     #   sqltrie
 packaging==26.3
     # via
+    #   altair
     #   dvc
     #   hydra-core
     #   kombu
@@ -450,6 +477,7 @@ packaging==26.3
     #   pytest
     #   shap
     #   skops
+    #   streamlit
 pandas==3.1.0
     # via
     #   nsh-pipeline (pyproject.toml)
@@ -457,6 +485,7 @@ pandas==3.1.0
     #   mlflow
     #   pandera
     #   shap
+    #   streamlit
 pandera==0.34.1
     # via nsh-pipeline (pyproject.toml)
 pathspec==1.1.1
@@ -464,7 +493,9 @@ pathspec==1.1.1
     #   dvc
     #   scmrepo
 pillow==13.0.0
-    # via matplotlib
+    # via
+    #   matplotlib
+    #   streamlit
 platformdirs==4.13.5
     # via dvc
 pluggy==1.7.0
@@ -497,6 +528,7 @@ protobuf==7.36.2
     #   mlflow-tracing
     #   opentelemetry-proto
     #   proto-plus
+    #   streamlit
 psutil==7.2.2
     # via
     #   dvc
@@ -505,6 +537,7 @@ pyarrow==26.0.0
     # via
     #   nsh-pipeline (pyproject.toml)
     #   mlflow
+    #   streamlit
 pyasn1==0.6.4
     # via pyasn1-modules
 pyasn1-modules==0.4.2
@@ -523,6 +556,8 @@ pydantic-core==2.50.1
     # via pydantic
 pydantic-settings==2.16.1
     # via gto
+pydeck==0.9.3
+    # via streamlit
 pydot==4.0.1
     # via dvc
 pygit2==1.20.1
@@ -559,7 +594,9 @@ python-dotenv==1.2.4
     #   mlflow-skinny
     #   pydantic-settings
 python-multipart==0.0.33
-    # via mlflow-skinny
+    # via
+    #   mlflow-skinny
+    #   streamlit
 pywin32==312 ; sys_platform == 'win32'
     # via
     #   docker
@@ -570,8 +607,13 @@ pyyaml==6.0.3
     #   mlflow-skinny
     #   omegaconf
     #   optuna
+referencing==0.37.0
+    # via
+    #   jsonschema
+    #   jsonschema-specifications
 requests==2.34.2
     # via
+    #   nsh-pipeline (pyproject.toml)
     #   databricks-sdk
     #   docker
     #   dvc
@@ -582,12 +624,17 @@ requests==2.34.2
     #   iterative-telemetry
     #   mlflow-skinny
     #   requests-oauthlib
+    #   streamlit
 requests-oauthlib==2.0.0
     # via google-auth-oauthlib
 rich==15.0.0
     # via
     #   dvc
     #   gto
+rpds-py==2026.9.1
+    # via
+    #   jsonschema
+    #   referencing
 ruamel-yaml==0.19.1
     # via
     #   dvc
@@ -645,6 +692,9 @@ starlette==1.10.0
     # via
     #   fastapi
     #   mlflow-skinny
+    #   streamlit
+streamlit==1.68.0
+    # via nsh-pipeline (pyproject.toml)
 tabulate==0.10.0
     # via
     #   dvc
@@ -672,6 +722,7 @@ typing-extensions==4.16.0
     #   aiohttp
     #   aiosignal
     #   alembic
+    #   altair
     #   anyio
     #   asyncssh
     #   click-repl
@@ -688,9 +739,11 @@ typing-extensions==4.16.0
     #   pydantic
     #   pydantic-core
     #   pydantic-settings
+    #   referencing
     #   shap
     #   sqlalchemy
     #   starlette
+    #   streamlit
     #   typeguard
     #   typing-inspect
     #   typing-inspection
@@ -720,6 +773,7 @@ uvicorn==0.54.0
     # via
     #   nsh-pipeline (pyproject.toml)
     #   mlflow-skinny
+    #   streamlit
 vine==5.1.0
     # via
     #   amqp
@@ -731,10 +785,14 @@ voluptuous==0.16.0
     #   dvc-studio-client
 waitress==3.0.2 ; sys_platform == 'win32'
     # via mlflow
+watchdog==7.1.1 ; sys_platform != 'darwin'
+    # via streamlit
 wcwidth==0.9.4
     # via
     #   prettytable
     #   prompt-toolkit
+websockets==17.4
+    # via streamlit
 werkzeug==3.1.9
     # via
     #   flask

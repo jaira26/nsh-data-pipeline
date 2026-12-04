@@ -104,6 +104,51 @@ class PredictResponse(BaseModel):
     predictions: list[Prediction]
 
 
+class PredictSchema(BaseModel):
+    """What /predict accepts: numeric features and, per categorical feature, the values the model knows."""
+    model_version: str
+    threshold: float
+    numeric: list[str]
+    categorical: dict[str, list[str]]
+
+
+class ReportTemplate(BaseModel):
+    name: str
+    domain: str | None = None
+    question: str
+
+
+class Schedule(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    frequency: Literal["daily", "weekly", "monthly"]
+    hour_utc: int = Field(default=7, ge=0, le=23)
+    weekday: int = Field(default=0, ge=0, le=6)        # weekly: 0 = Monday
+    day: int = Field(default=1, ge=1, le=28)           # monthly: day of the month
+    recipients: list[str] = Field(default_factory=list, max_length=20)
+
+
+class SaveReportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=120)
+    question: str = Field(min_length=1, max_length=1000)
+    sql: str = Field(min_length=1, max_length=20000)
+    chart: ChartSpec | None = None
+
+
+class SavedReport(BaseModel):
+    id: str
+    owner: str
+    name: str
+    question: str
+    sql: str
+    chart: ChartSpec | None = None
+    created_at: str
+    last_run_at: str | None = None
+    last_status: str | None = None
+    schedule: dict | None = None
+    next_run_at: str | None = None
+
+
 class DenialModelInfo(BaseModel):
     version: str
     model_name: str | None = None

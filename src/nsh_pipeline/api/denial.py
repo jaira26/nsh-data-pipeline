@@ -41,6 +41,20 @@ class DenialModel:
         return {"version": self.version, "model_name": self.model_name, "threshold": self.threshold,
                 "source": self.source}
 
+    def schema(self) -> dict:
+        """Numeric features, and the values each categorical feature was trained on (from the encoder)."""
+        from nsh_pipeline.modeling.dataset import CATEGORICAL_FEATURES, NUMERIC_FEATURES
+
+        categorical = {name: [] for name in CATEGORICAL_FEATURES}
+        try:
+            encoder = self.pipeline.named_steps["preprocess"].named_transformers_["categorical"].named_steps["one_hot"]
+            categorical = {name: [str(v) for v in values] for name, values in zip(CATEGORICAL_FEATURES,
+                                                                                    encoder.categories_)}
+        except (AttributeError, KeyError):  # a model without the shared preprocessing: free-text categories
+            pass
+        return {"model_version": self.version, "threshold": self.threshold, "numeric": list(NUMERIC_FEATURES),
+                "categorical": categorical}
+
     def predict(self, instances: list[dict]) -> list[dict]:
         """Denial probability and decision per swipe (input: FEATURE_COLUMNS only)."""
         frame = pd.DataFrame(instances)[FEATURE_COLUMNS]

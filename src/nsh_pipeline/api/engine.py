@@ -100,6 +100,15 @@ class FakeEngine:
         return EngineAnswer(status="ok", sql_generated=sql, sql_executed=sql, columns=list(self.columns),
                             rows=[list(r) for r in self.rows], row_count=len(self.rows), **common)
 
+    def run_sql(self, sql: str, user, *, question: str = "") -> EngineAnswer:
+        """Re-run a saved report's SQL (canned result; "DROP" is refused like a validator would)."""
+        self.calls += 1
+        if "drop" in sql.lower():
+            return EngineAnswer(question=question, status="refused", reasons=["not a read-only SELECT"])
+        return EngineAnswer(question=question, status="ok", sql_executed=sql, columns=list(self.columns),
+                            rows=[list(r) for r in self.rows], row_count=len(self.rows), model="fake-llm",
+                            prompt_version="p0")
+
 
 class GoldenEngine:
     """Answers golden questions with their golden SQL on the read-only warehouse (development stand-in)."""
@@ -107,6 +116,7 @@ class GoldenEngine:
 
     def __init__(self, questions: list[dict], connection, data_version: str | None = None, max_rows: int = 1000):
         self.by_question = {normalize_question(q["question"]): q for q in questions}
+        self.golden_sql = {" ".join(q["golden_sql"].split()) for q in questions}
         self.examples = [q["question"] for q in questions[:5]]
         self.con, self.data_version, self.max_rows = connection, data_version, max_rows
 
@@ -123,8 +133,6 @@ class GoldenEngine:
         return cls(questions, connect(warehouse_path), data_version=data_version, max_rows=max_rows)
 
     def ask(self, question: str, user, *, history=None) -> EngineAnswer:
-        from nsh_pipeline.semantic.golden import run_query
-
         start = time.perf_counter()
         common = {"question": question, "model": "golden-sql (no LLM)", "prompt_version": None}
         if getattr(user, "role", None) != "internal":
@@ -136,12 +144,28 @@ class GoldenEngine:
             examples = "; ".join(self.examples)
             return EngineAnswer(status="clarify", clarification="Until the LLM is connected I can answer the "
                                 f"evaluation questions word for word, for example: {examples}", **common)
-        sql = golden["golden_sql"].strip()
+        return self._execute(golden["golden_sql"].strip(), start, common)
+
+    def _execute(self, sql: str, start: float, common: dict) -> EngineAnswer:
+        from nsh_pipeline.semantic.golden import run_query
+
         result = run_query(self.con, sql)  # as written: an outer LIMIT could drop the query's ORDER BY
         rows = result["rows"]
         return EngineAnswer(status="ok", sql_generated=sql, sql_executed=sql, columns=result["columns"],
                             rows=rows[: self.max_rows], row_count=len(rows), attempts=1,
                             latency_ms=round((time.perf_counter() - start) * 1000, 1), **common)
+
+    def run_sql(self, sql: str, user, *, question: str = "") -> EngineAnswer:
+        """Re-run a saved report. Without the SQL validator, only golden SQL may run, for internal users."""
+        start = time.perf_counter()
+        common = {"question": question, "model": "golden-sql (no LLM)", "prompt_version": None}
+        if getattr(user, "role", None) != "internal":
+            return EngineAnswer(status="refused", reasons=["the golden stand-in re-runs reports for internal users "
+                                                           "only until the SQL validator is connected"], **common)
+        if " ".join(sql.split()) not in self.golden_sql:
+            return EngineAnswer(status="refused", reasons=["only golden SQL can be re-run until the SQL validator "
+                                                           "is connected"], **common)
+        return self._execute(sql.strip(), start, common)
 
 
 def load_engine(settings: dict, params: dict):

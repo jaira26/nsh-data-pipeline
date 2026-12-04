@@ -144,9 +144,28 @@ it). Result values never appear in it.
  "prompt_version": "p3", "latency_ms": 2140.5}
 ```
 
+## Saved reports (implemented: see docs/app.md)
+
+| Endpoint | Body | Returns |
+|---|---|---|
+| `GET /reports/templates` | – | the report types (`api.report_templates`: 12 golden questions, the MLR report first) |
+| `GET /reports` | – | the caller's saved reports (private to their owner), each with `schedule` and `next_run_at` |
+| `POST /reports` | `{"name", "question", "sql", "chart"}` | the saved report (201) |
+| `POST /reports/{id}/run` | – | an `/ask`-shaped answer: the saved SQL re-executed through the engine's validated `run_sql` |
+| `POST /reports/{id}/schedule` | `{"frequency": "daily"\|"weekly"\|"monthly", "hour_utc", "weekday", "day", "recipients"}`, or no body to unschedule | the report |
+| `DELETE /reports/{id}` | – | 204 |
+
+Someone else's report answers 404. Scheduled runs: `python -m nsh_pipeline.api.reports run-due --params params.yaml`.
+
+## Also
+
+| Endpoint | Returns |
+|---|---|
+| `GET /whoami` | `{"user_id", "role", "client_ids", "can_predict"}`: what the app shows and which pages it offers |
+| `GET /predict/schema` | the features `/predict` accepts and, per categorical feature, the values the production model knows (`api.predict_roles` only) |
+
 ## Coming next (same owner)
 
-| Endpoint / file | Contract |
+| File | Contract |
 |---|---|
-| `GET/POST /reports`, `POST /reports/{id}/schedule` | saved reports (question + SQL + chart) that re-run deterministically; schedules in Firestore, run by Cloud Scheduler (Hiral) and emailed |
 | `reports/fairness/fairness.json` | LLM accuracy per slice (domain, client segment: state, group size, VIP; role; phrasing), largest gap per slice, flagged slices, `passed` |
