@@ -47,6 +47,7 @@ logger = logging.getLogger(__name__)
 
 REPORT_FILE = "bias.json"
 REPORT_DIR = "bias"
+MITIGATED_INDEX = "mitigated.json"   # always written, so the models_mitigated DVC output exists
 SCHEMA_VERSION = "1.0"
 # Report contract (task assigner section 2.3): bias.json always has these fields.
 CONTRACT_FIELDS = ("per_slice_metrics", "max_disparity", "mitigation_applied", "passed", "selected_model")
@@ -300,6 +301,20 @@ def log_results(report: dict, settings: dict, report_path: Path, report_dir: Pat
         mlflow.set_tag("selected_model_run_id", report["selected_model_mlflow_run_id"])
 
 
+def write_mitigated_index(mitigated_dir: Path, mitigated: dict) -> Path:
+    """Always write models_mitigated/mitigated.json, listing this run's mitigated models (possibly none).
+
+    The folder is a DVC output of the model_bias stage, so it must exist even when every candidate passes
+    the gate and nothing is reweighed (data-v2.0); otherwise `dvc repro` fails after the stage runs.
+    """
+    mitigated_dir.mkdir(parents=True, exist_ok=True)
+    index = {name: {"base_model": result["base_model"], "slice": result["mitigation"]["slice"],
+                    "model_dir": result["model_dir"]} for name, result in mitigated.items()}
+    path = mitigated_dir / MITIGATED_INDEX
+    path.write_text(json.dumps({"generated_at": utc_now(), "mitigated": index}, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
 def run_model_bias(params: dict, data_dir="data/training", models_dir="models", out_dir=None,
                    mitigated_dir=None) -> dict:
     """Audit, mitigate, select; write bias.json + the report folder; return the bias.json content."""
@@ -352,6 +367,7 @@ def run_model_bias(params: dict, data_dir="data/training", models_dir="models", 
                 mitigated[new] = folder
                 logger.info("%s: reweighed on %s -> %s, validation gate %s", name, column, new,
                             "passed" if results[new][SELECTION_SPLIT]["passed"] else "FAILED")
+        write_mitigated_index(mitigated_dir, {name: results[name] for name in mitigated})
 
         ranking = rank(results, settings["selection_metric"])
         selected = next((name for name in ranking if results[name][SELECTION_SPLIT]["passed"]), None)
