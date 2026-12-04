@@ -67,6 +67,19 @@ def test_flag_rules():
     assert flag_slices(table, **THRESHOLDS, n_tests=1).set_index("group").loc["chance", "verdict"] == "flagged"
 
 
+def test_ratio_rule_needs_a_minimum_gap_on_rare_outcomes():
+    # data-v2.0 seed 42: substantiation 4.0% for group size 1-9 vs 2.5% overall (1.6x, 1.5 pts, p below Bonferroni)
+    table = _table([
+        ("substantiation_rate", "group_size_bucket", "1-9", 1624, 0.040, 0.025, 0.023, 1e-4),   # +1.5 pts, 1.6x
+        ("substantiation_rate", "group_size_bucket", "real", 1624, 0.050, 0.025, 0.023, 1e-9),  # +2.5 pts, 2x
+        ("denial_rate", "state", "CA", 2000, 0.33, 0.12, 0.10, 1e-60),                          # planted skew
+    ])
+    with_minimum = flag_slices(table, **THRESHOLDS, rel_min_diff_pts=2).set_index("group")["verdict"]
+    assert with_minimum.to_dict() == {"1-9": "ok", "real": "flagged", "CA": "flagged"}
+    without = flag_slices(table, **THRESHOLDS).set_index("group")["verdict"]  # setting absent: phase-1 behaviour
+    assert without["1-9"] == "flagged"
+
+
 def test_proxy_flag_is_explained_by_the_slice_with_most_excess_denials():
     # Every "Run Out" swipe is in CA, and CA is denied far more often: Run Out is only a proxy.
     state = ["CA"] * 400 + ["OR"] * 600

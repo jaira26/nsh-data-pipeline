@@ -36,7 +36,8 @@ dataset:
 
 # Bias detection by data slicing (M5). Swipe outcomes (denial rate, substantiation rate) are
 # compared across the client and member subgroups below. A slice is flagged when it is worse off
-# than the overall rate by more than abs_diff_pts percentage points or rel_ratio times, has at
+# than the overall rate by more than abs_diff_pts percentage points, or by more than rel_ratio times
+# with a gap of at least rel_min_diff_pts points, has at
 # least min_n rows (smaller slices are reported as "too small to judge"), and the gap is
 # significant: one-sided Fisher exact test against all other rows, p < alpha / number of slices
 # tested (Bonferroni, since dozens of slices are tested at once).
@@ -44,6 +45,7 @@ bias:
   min_n: 30
   abs_diff_pts: 10
   rel_ratio: 1.5
+  rel_min_diff_pts: 2   # the ratio rule also needs this gap: 1.5x of a 2.5% rate is only 1.25 pts
   alpha: 0.01
   slices:
     clients: [state, group_size_bucket, status]   # client_type is mostly null: not sliced

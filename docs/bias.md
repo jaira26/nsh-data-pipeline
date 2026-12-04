@@ -11,7 +11,8 @@ subgroups (data slicing with Fairlearn's `MetricFrame`):
 | `age_band`, `is_vip`, `coverage_tier`, `employee_status`, `gender` | `members` |
 
 Per slice: **denial rate**, **substantiation rate** (paid debit-card swipes) and average paid per swipe. A slice is
-flagged when it is worse off than overall by more than 10 points or 1.5×, has at least 30 swipes, and the gap is
+flagged when it is worse off than overall by more than 10 points, or by more than 1.5× with a gap of at least 2
+points (decision 80), has at least 30 swipes, and the gap is
 significant after a Bonferroni correction. Flags that only appear because their swipes sit inside a stronger flag are
 reported as proxies. The strongest flag is mitigated by **reweighing**. Every threshold is in `params.yaml → bias`;
 the reasoning is in [decisions #16–#20](decisions.md).

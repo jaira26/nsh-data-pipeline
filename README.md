@@ -441,8 +441,8 @@ Swipes are joined to their client and member and compared across subgroups with 
 
 **Metrics per slice:** denial rate, substantiation rate, average paid per swipe.
 
-**Flag rule** (all thresholds in `params.yaml → bias`): the slice is worse than overall by more than **10 pts** or
-**1.5×**, has **n ≥ 30** swipes (smaller slices are reported as "too small to judge"), and the gap is significant
+**Flag rule** (all thresholds in `params.yaml → bias`): the slice is worse than overall by more than **10 pts**, or
+by more than **1.5×** with a gap of at least **2 pts**, has **n ≥ 30** swipes (smaller slices are reported as "too small to judge"), and the gap is significant
 (one-sided Fisher exact test, **Bonferroni-corrected** α = 0.01, since dozens of slices are tested at once). Flags
 that only appear because their swipes sit inside a stronger flag are reported as proxies.
 
