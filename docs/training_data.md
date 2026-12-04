@@ -46,14 +46,15 @@ Pended swipes have no decision yet and are excluded.
 Slice columns for bias checks: `state`, `group_size_bucket`, `age_band`, `coverage_tier`, `is_vip`.
 
 ## Split (by service date)
-| Split | Dates | Rows (small scale, data-v1.1) | Denied |
+| Split | Dates | Rows (small scale, data-v2.0) | Denied |
 |---|---|---|---|
-| train | Jan 1 – Apr 30 | 2,963 | 9.2% |
-| validation | May | 1,044 | 13.1% |
-| test | Jun 1 – 15 | 700 | 13.0% |
+| train | Jul 1 2022 – Feb 28 2025 | 13,252 | 9.6% |
+| validation | Mar 2025 | 715 | 10.9% |
+| test | Apr 1 – Jun 15 2025 | 1,853 | 10.0% |
 
-Dates are set in `params.yaml → training_data`. The denial rate rises over the year because recent
-denials compound; validation and test behave alike, so a threshold tuned on May transfers to June.
+Dates are set in `params.yaml → training_data`. With 36 months of history the test window is 2.5 months
+(~186 denials) instead of June 1–15 (35 denials on v2.0), so the test-split gate is not decided by a handful
+of rows. On data-v1.1 (Jan–Jun only) the old split was validation = May, test = June 1–15.
 
 ## Leakage safeguards
 - Split by **time**: the model is trained on the past and judged on the most recent, unseen period.

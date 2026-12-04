@@ -256,6 +256,24 @@ def test_settings_defaults_and_validation():
         fairness.bias_settings({"model_bias": {"mitigation": {"method": "threshold_optimizer"}}})
 
 
+def test_threshold_follows_model_validation_policy(clean_setup):
+    """bias.json (and so the registry) must use the validation gate's threshold policy, not always best F1."""
+    from nsh_pipeline.modeling.evaluate import choose_threshold
+
+    data_dir, models_dir = clean_setup
+    model = fairness.load_candidates(models_dir)["logistic_regression"][0]
+    splits = {name: load_split(name, data_dir) for name in SPLITS}
+    val_scores = fairness.scores(model, splits["validation"])
+    val_labels = fairness.labels(splits["validation"])
+    for method, target in (("best_f1", 0.30), ("target_precision", 0.20)):
+        settings = fairness.bias_settings({"model_validation": {"threshold_method": method,
+                                                                 "target_precision": target}})
+        assert (settings["threshold_method"], settings["target_precision"]) == (method, target)
+        expected, _ = choose_threshold(val_labels, val_scores, method, target)
+        assert fairness.assess(model, splits, settings)["threshold"] == pytest.approx(expected)
+    assert fairness.bias_settings({})["threshold_method"] == "best_f1"   # default unchanged
+
+
 def test_missing_models_or_slice_columns_fail_clearly(clean_setup, tmp_path):
     data_dir, models_dir = clean_setup
     with pytest.raises(FileNotFoundError, match="train stage"):

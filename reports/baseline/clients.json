@@ -112,10 +112,26 @@
     },
     "client_type": {
       "kind": "text",
-      "null_count": 62,
-      "null_rate": 1.0,
-      "distinct": 0,
-      "top": [],
+      "null_count": 0,
+      "null_rate": 0.0,
+      "distinct": 3,
+      "top": [
+        {
+          "value": "Self-Funded",
+          "count": 34,
+          "share": 0.548387
+        },
+        {
+          "value": "Level-Funded",
+          "count": 18,
+          "share": 0.290323
+        },
+        {
+          "value": "Fully Insured",
+          "count": 10,
+          "share": 0.16129
+        }
+      ],
       "top_complete": true
     },
     "status": {

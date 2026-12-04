@@ -4,8 +4,9 @@
         --models-dir models --out-dir reports/model
 
   1. load every candidate in models/candidates/ and the train, validation and test splits
-  2. per candidate: decision threshold = best F1 on the VALIDATION split (as in training and in model
-     validation); audit the validation and test splits per slice (fairness_metrics.audit)
+  2. per candidate: decision threshold chosen on the VALIDATION split with model validation's policy
+     (params.yaml -> model_validation.threshold_method), so bias.json, the registry and the validation gate
+     score a model at the same threshold; audit the validation and test splits per slice (fairness_metrics.audit)
   3. every candidate that fails the gate on validation is refit with reweighing on its root slice
      (fairness_mitigation), audited again and saved to models_mitigated/candidates/<name>_reweighed/
   4. rank all candidates (original and mitigated) by validation PR-AUC, training's selection metric.
@@ -38,7 +39,8 @@ from nsh_pipeline.modeling.candidates import MODEL_NAMES, features
 from nsh_pipeline.modeling.dataset import FEATURE_COLUMNS, LABEL_COLUMN, SLICE_COLUMNS, load_dataset_card, load_split
 from nsh_pipeline.modeling.fairness_metrics import RATE_METRICS, audit, root_slice
 from nsh_pipeline.modeling.fairness_mitigation import mitigated_name, reweigh_and_refit
-from nsh_pipeline.modeling.select import best_f1_threshold, evaluate
+from nsh_pipeline.modeling.evaluate import choose_threshold, validation_settings
+from nsh_pipeline.modeling.select import evaluate
 from nsh_pipeline.modeling.tracking import data_version, run_tags, setup_mlflow
 
 logger = logging.getLogger(__name__)
@@ -74,6 +76,9 @@ def bias_settings(params: dict) -> dict:
     settings["mlflow"] = {**(model.get("mlflow") or {}), **DEFAULTS["mlflow"], **(section.get("mlflow") or {})}
     settings["selection_metric"] = model.get("selection_metric", "pr_auc")
     settings["seed"] = model.get("seed", params.get("seed", 42))
+    validation = validation_settings(params)  # same threshold policy as the validation gate
+    settings["threshold_method"] = validation["threshold_method"]
+    settings["target_precision"] = float(validation["target_precision"])
     inject = params.get("inject_issues") or {}
     settings["planted_skew"] = inject.get("denial_skew") if inject.get("enabled") else None  # report's planted check
     unknown = [metric for metric in settings["max_gap_pts"] if metric not in RATE_METRICS]
@@ -122,7 +127,8 @@ def assess(model, splits: dict, settings: dict) -> dict:
     """Threshold on validation, then performance and fairness audit on validation and test."""
     validation = splits[SELECTION_SPLIT]
     val_scores = scores(model, validation)
-    threshold = best_f1_threshold(labels(validation), val_scores)
+    threshold, _ = choose_threshold(labels(validation), val_scores, settings.get("threshold_method", "best_f1"),
+                                    settings.get("target_precision", 0.30))
     out = {"threshold": float(threshold)}
     for split_name, split_scores in ((SELECTION_SPLIT, val_scores), (AUDIT_SPLIT, scores(model, splits[AUDIT_SPLIT]))):
         frame = splits[split_name]
