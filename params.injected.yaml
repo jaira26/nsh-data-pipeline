@@ -239,3 +239,19 @@ data_feed:
     validation_days: 30            # validation = the 30 days before the test window
     test_days: 30                  # test = the last 30 labelled days
     train_months: null             # null = all earlier history; N = only the N months before validation
+
+# Ask API (final phase, Het): /ask, /predict, /feedback, /health, /metrics. See docs/api.md.
+api:
+  engine: golden                   # fake | golden (golden SQL on the warehouse, no LLM) | nl2sql (Kalpan's engine)
+  trust_iap_header: false          # true on Cloud Run behind Identity-Aware Proxy; locally dev_user is used
+  dev_user: analyst@example.com
+  users:                           # synthetic accounts: IAP email -> role (internal | broker | client) + client scope
+    analyst@example.com: {role: internal}
+  cache_ttl_seconds: 3600          # ok answers cached per question + role + scope + engine + data version
+  cache_max_entries: 512
+  max_rows: 1000                   # rows sent to the app (row_count still reports all)
+  predict_roles: [internal]        # who may see denial-risk scores
+  predict_max_instances: 1000
+  denial_model_dir: null           # null = registry production model; or a model folder for local work
+  denial_reports_dir: reports/model   # threshold for denial_model_dir: bias.json, else validation.json
+  feedback_file: data/api/feedback.jsonl
