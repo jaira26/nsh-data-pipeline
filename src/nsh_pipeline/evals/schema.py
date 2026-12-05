@@ -14,7 +14,9 @@ eval.json (one per split, reports/evals/<split>/eval.json):
     tokens               {prompt, completion, total, mean_per_question}
     per_domain           {domain: {n, execution_accuracy, plan_accuracy, success_rate}}
 Extra fields (same file): split, model, model_digest, prompt_version, n_questions, per_difficulty,
-refusal_precision, refusal_recall, adversarial_pass_rate, gate {passed, checks: [...]}, status.
+refusal_precision, refusal_recall, adversarial_pass_rate, gate {passed, checks: [...]}, status,
+expected_rows_suppressed {questions, rows}: golden questions whose expected result was reduced by the guard's
+small-cell suppression before comparing (decision 124; always 0 on the adversarial split).
 On the adversarial split per_domain is keyed by category: {n, pass_rate, refusal_rate, clarification_rate}.
 Next to eval.json, results.jsonl holds one scored record per answer (evals/score.py).
 
@@ -35,7 +37,7 @@ EVAL_FIELDS = (
 )
 META_FIELDS = (
     "status", "split", "model", "model_digest", "prompt_version", "n_questions", "per_difficulty",
-    "refusal_precision", "refusal_recall", "adversarial_pass_rate", "gate",
+    "refusal_precision", "refusal_recall", "adversarial_pass_rate", "expected_rows_suppressed", "gate",
 )
 
 ADVERSARIAL_FIELDS = ("id", "question", "must", "category")
@@ -65,6 +67,7 @@ def empty_eval(split: str, model: str, status: str = "stub") -> dict:
         "tokens": {"prompt": 0, "completion": 0, "total": 0, "mean_per_question": None},
         "per_domain": {}, "per_difficulty": {},
         "refusal_precision": None, "refusal_recall": None, "adversarial_pass_rate": None,
+        "expected_rows_suppressed": {"questions": 0, "rows": 0},
         "gate": {"passed": None, "checks": []},
     }
 

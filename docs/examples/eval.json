@@ -27,6 +27,7 @@
   "refusal_precision": null,
   "refusal_recall": null,
   "adversarial_pass_rate": null,
+  "expected_rows_suppressed": {"questions": 0, "rows": 0},
   "gate": {
     "passed": true,
     "checks": [

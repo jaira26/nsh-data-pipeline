@@ -213,3 +213,14 @@ def test_unknown_split_and_model_are_argument_errors(cli):
 def test_read_answer_treats_unknown_status_as_failed():
     fields = read_answer({"status": "maybe"})
     assert fields["status"] == "failed" and "unknown status" in fields["error"]
+
+
+def test_expected_rows_suppressed_is_reported(run, repo_params):
+    reports = [run(split) for split in ("validation", "test")]
+    adjusted = [r["expected_rows_suppressed"] for r in reports]
+    assert sum(a["questions"] for a in adjusted) > 0
+    assert all(a["rows"] >= a["questions"] for a in adjusted)
+    loose = copy.deepcopy(repo_params)
+    loose["guard"]["min_cell_size"] = 1
+    assert run("test", params=loose)["expected_rows_suppressed"] == {"questions": 0, "rows": 0}
+    assert run("adversarial")["expected_rows_suppressed"] == {"questions": 0, "rows": 0}

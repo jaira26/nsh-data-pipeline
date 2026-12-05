@@ -118,6 +118,10 @@ def run_eval(params: dict, split: str, model: str | None = None, out_dir=None, b
 def _log(report: dict, path: Path) -> None:
     gate = report["gate"]
     logger.info("Wrote %s: %d answers, gate %s", path, report["n_questions"], "PASSED" if gate["passed"] else "FAILED")
+    adjusted = report["expected_rows_suppressed"]
+    if adjusted["questions"]:
+        logger.info("  expected results adjusted for small-cell suppression (decision 124): %d question(s), %d row(s)",
+                    adjusted["questions"], adjusted["rows"])
     for check in gate["checks"]:
         state = "skip" if check.get("skipped") else ("ok" if check["passed"] else "FAIL")
         note = f" ({check['note']})" if check.get("note") else ""
