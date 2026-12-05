@@ -5,13 +5,109 @@
   "model": "qwen2.5-coder-7b-arp-lora",
   "model_digest": "sha256:0f3c9e1a",
   "prompt_version": "p3",
-  "accuracy": {"current": 0.71, "baseline": 0.875, "drop_points": 16.5, "plan_current": 0.9, "plan_baseline": 0.925, "n_questions": 40},
-  "data_drift": {"share_drifted": 0.08, "drifted_columns": ["swipes.amount_usd"], "n_columns": 24, "report": "reports/monitoring/scenarios/schema_change/2025-05/evidently_data_drift.html"},
-  "schema_drift": {"drifted": true, "missing_columns": ["swipes_view.service_category", "tickets_view_qs.sla_breached"], "added_columns": ["swipes_view.expense_category"], "type_changes": []},
-  "question_drift": {"drifted": false, "js_distance": 0.04, "uncovered_share": 0.0, "domain_mix": {"cards": 0.2, "claims": 0.2, "support": 0.2, "billing": 0.15, "reserves": 0.15, "eligibility": 0.1}},
+  "accuracy": {
+    "current": 0.71,
+    "baseline": 0.875,
+    "drop_points": 16.5,
+    "plan_current": 0.9,
+    "plan_baseline": 0.925,
+    "n_questions": 40,
+    "plan_drop_points": 2.5,
+    "split": "validation",
+    "baseline_source": "this run (unchanged warehouse)",
+    "success_rate": 0.875
+  },
+  "data_drift": {
+    "drifted": false,
+    "share_drifted": 0.25,
+    "drifted_columns": [
+      "swipes_view.amount_usd"
+    ],
+    "n_columns": 4,
+    "tests": {
+      "swipes_view.amount_usd": {
+        "test": "ks",
+        "statistic": 0.21,
+        "p_value": 0.003,
+        "drifted": true
+      },
+      "swipes_view.status": {
+        "test": "chi2",
+        "statistic": 1.9,
+        "p_value": 0.39,
+        "drifted": false
+      },
+      "swipes_view.is_debit_card": {
+        "test": "chi2",
+        "statistic": 0.2,
+        "p_value": 0.65,
+        "drifted": false
+      },
+      "swipes_view.needs_substantiation": {
+        "test": "chi2",
+        "statistic": 0.4,
+        "p_value": 0.53,
+        "drifted": false
+      }
+    },
+    "rows": {
+      "swipes_view": {
+        "reference": 2610,
+        "current": 905,
+        "reference_periods": [
+          "2025-02",
+          "2025-03",
+          "2025-04"
+        ]
+      }
+    },
+    "notes": [
+      "swipes_view: service_category not in the warehouse (see schema_drift); not tested"
+    ],
+    "evidently_report": "reports/monitoring/scenarios/schema_change/2025-05/evidently_data_drift.html"
+  },
+  "schema_drift": {
+    "drifted": true,
+    "missing_columns": [
+      "swipes_view.service_category",
+      "tickets_view_qs.sla_breached"
+    ],
+    "added_columns": [
+      "swipes_view.expense_category"
+    ],
+    "type_changes": [],
+    "missing_views": []
+  },
+  "question_drift": {
+    "drifted": false,
+    "js_distance": 0.04,
+    "uncovered_share": 0.0,
+    "domain_mix": {
+      "cards": 0.2,
+      "claims": 0.2,
+      "support": 0.2,
+      "billing": 0.15,
+      "reserves": 0.15,
+      "eligibility": 0.1
+    },
+    "reference_mix": {
+      "billing": 0.167,
+      "cards": 0.167,
+      "claims": 0.167,
+      "eligibility": 0.167,
+      "reserves": 0.167,
+      "support": 0.167
+    },
+    "n_questions": 60,
+    "source": "seeded sample of the golden questions"
+  },
   "retrain": true,
   "reasons": [
-    "Schema drift: 2 governed columns missing (swipes_view.service_category, tickets_view_qs.sla_breached), 1 added (swipes_view.expense_category).",
-    "Execution accuracy fell 16.5 points (87.5% -> 71.0%), above the 5-point limit."
+    "Execution accuracy fell 16.5 points (87.5% -> 71.0%), above the 5-point limit.",
+    "Schema drift against the semantic layer: 2 governed column(s) missing (swipes_view.service_category, tickets_view_qs.sla_breached), 1 added (swipes_view.expense_category)."
+  ],
+  "scenario_changes": [
+    "dropped tickets_view_qs.sla_breached",
+    "renamed swipes_view.service_category -> expense_category"
   ]
 }

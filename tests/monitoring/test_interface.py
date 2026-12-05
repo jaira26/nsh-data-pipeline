@@ -1,4 +1,4 @@
-"""Checkpoint A: both decision.json contracts, the monitoring CLIs, scenarios in params and the JSON examples."""
+"""Both decision.json contracts, the monitoring CLIs, scenarios in params and the JSON examples."""
 import json
 from pathlib import Path
 
@@ -33,8 +33,9 @@ def test_params_define_every_scenario_and_threshold_section(repo_params):
     assert repo_params["monitoring"]["llm"]["max_accuracy_drop_points"] == 5
 
 
-def test_llm_cli_writes_decision(tmp_path):
-    assert run.main(["--period", "2025-05", "--out-dir", str(tmp_path)]) == 0
+def test_llm_cli_writes_decision(tmp_path, monitoring_data):
+    assert run.main(["--period", "2025-05", "--out-dir", str(tmp_path), "--warehouse",
+                     str(monitoring_data["warehouse"]), "--questions", str(monitoring_data["questions"])]) == 0
     decision = json.loads((tmp_path / "2025-05" / "decision.json").read_text(encoding="utf-8"))
     assert set(LLM_DECISION_FIELDS) <= set(decision)
     assert set(decision["accuracy"]) >= {"current", "baseline", "drop_points"}

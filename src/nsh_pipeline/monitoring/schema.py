@@ -2,10 +2,14 @@
 
 LLM decision (reports/monitoring/<period>/decision.json, read by Hiral's monitor-and-retrain workflow):
     period, model, model_digest, prompt_version, scenario, status
-    accuracy       {current, baseline, drop_points, plan_current, plan_baseline, n_questions}
-    data_drift     Evidently data-drift summary {share_drifted, drifted_columns, n_columns, report}
-    schema_drift   {drifted, missing_columns, added_columns, type_changes}
-    question_drift {drifted, js_distance, uncovered_share, domain_mix}
+    accuracy       {current, baseline, drop_points, plan_current, plan_baseline, plan_drop_points, n_questions,
+                    split, baseline_source, success_rate}
+    data_drift     {drifted, share_drifted, drifted_columns, n_columns, tests, rows, notes, evidently_report}
+                   (scipy statistics decide; evidently_report is the HTML path or "unavailable", with
+                   evidently_reason when unavailable)
+    schema_drift   {drifted, missing_columns, added_columns, type_changes, missing_views}
+    question_drift {drifted, js_distance, uncovered_share, domain_mix, reference_mix, n_questions, source}
+    scenario_changes  what the scenario changed in the scenario connection (schema_change)
     retrain        bool
     reasons        readable sentences, one per triggered threshold ([] when retrain is false)
 
@@ -14,7 +18,7 @@ key the reverted PR #36 trigger read: period, model_version, retrain, reasons, p
     period, model_version, scenario, status, decision_type ("full" | "drift_only")
     data_drift   {psi: {feature: value}, ks: {feature: {statistic, p_value}},
                   categorical: {feature: {chi2_p_value, js_distance}},
-                  drifted_features: [...], share_drifted, report}
+                  drifted_features: [...], share_drifted, evidently_report}
     performance  {pr_auc, recall, precision, f1, labels_available, baseline_pr_auc, threshold}
                  metrics are null when labels_available < monitoring.denial.min_labels (drift-only decision)
     retrain      bool
@@ -44,7 +48,8 @@ def empty_llm_decision(period: str, model: str | None, scenario: str = "baseline
         "model": model, "model_digest": None, "prompt_version": None,
         "accuracy": {"current": None, "baseline": None, "drop_points": None, "plan_current": None,
                      "plan_baseline": None, "n_questions": 0},
-        "data_drift": {"share_drifted": None, "drifted_columns": [], "n_columns": 0, "report": None},
+        "data_drift": {"drifted": False, "share_drifted": None, "drifted_columns": [], "n_columns": 0,
+                       "evidently_report": None},
         "schema_drift": {"drifted": False, "missing_columns": [], "added_columns": [], "type_changes": []},
         "question_drift": {"drifted": False, "js_distance": None, "uncovered_share": None, "domain_mix": {}},
         "retrain": False,
@@ -58,7 +63,7 @@ def empty_denial_decision(period: str, model_version: str | None, scenario: str 
         "status": status, "period": check_period(period), "scenario": scenario,
         "model_version": model_version, "decision_type": "drift_only",
         "data_drift": {"psi": {}, "ks": {}, "categorical": {}, "drifted_features": [], "share_drifted": 0.0,
-                       "report": None},
+                       "evidently_report": None},
         "performance": {"pr_auc": None, "recall": None, "precision": None, "f1": None, "labels_available": 0,
                         "baseline_pr_auc": None, "threshold": None},
         "retrain": False,

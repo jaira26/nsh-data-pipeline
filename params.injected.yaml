@@ -363,15 +363,23 @@ monitoring:
   out_dir: reports/monitoring          # LLM decision: reports/monitoring/<period>/decision.json
   seed: 42
   llm:
+    eval_split: validation             # golden split the model is re-scored on each month
+    reference_months: 3                # data drift: the month vs the 3 months before it
     max_accuracy_drop_points: 5        # execution accuracy on the month's golden questions vs baseline
     max_plan_drop_points: 5
     data_drift:
-      p_value: 0.05                    # Evidently per-column drift test threshold
+      p_value: 0.05                    # per-column test (scipy KS numeric / chi-square categorical) threshold
       max_share_drifted: 0.30          # retrain when more than this share of monitored columns drifted
+      min_rows: 30                     # fewer rows in the month or the reference: not judged (noted)
+      columns:                         # monitored columns per governed view (time column from the semantic layer)
+        swipes_view:
+          numeric: [amount_usd]
+          categorical: [service_category, status, is_debit_card, needs_substantiation]
     schema_drift_retrains: true        # any missing / renamed / retyped governed column -> retrain
     question_drift:
       max_js_distance: 0.20            # domain mix of the month's questions vs the training mix
       max_uncovered_share: 0.10        # questions that match no governed view or glossary term
+      sample_size: 60                  # questions in the month's log when no --questions-log is given
   denial:
     out_dir: reports/monitoring/denial # reports/monitoring/denial/<period>/decision.json
     psi_bins: 10                       # quantile bins of the training split
