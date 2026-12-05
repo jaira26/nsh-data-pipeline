@@ -1,0 +1,15 @@
+{
+  "input": {
+    "sql": "SELECT service_category, AVG(CASE WHEN status = 'Denied' THEN 1.0 ELSE 0.0 END) AS denial_rate FROM swipes_view GROUP BY service_category",
+    "user": {"user_id": "broker.north@example.com", "role": "broker", "client_ids": ["a00000000000000000000001", "a00000000000000000000002"]}
+  },
+  "verdict": {
+    "ok": true,
+    "sql_safe": "SELECT service_category, AVG(CASE WHEN status = 'Denied' THEN 1.0 ELSE 0.0 END) AS denial_rate FROM (SELECT * FROM swipes_view WHERE client_id IN ('a00000000000000000000001', 'a00000000000000000000002')) AS swipes_view GROUP BY service_category LIMIT 1000",
+    "reasons": [
+      "Tenant filter injected by code for broker and client roles: swipes_view limited to 2 clients.",
+      "LIMIT added or lowered to the row cap: LIMIT 1000."
+    ],
+    "rule_ids": ["GUARD-TENANT-001", "GUARD-LIMIT-001"]
+  }
+}

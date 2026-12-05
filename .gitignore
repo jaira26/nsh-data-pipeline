@@ -253,3 +253,8 @@ reports/model/registry_decision.json
 # Local reference material (never commit)
 arp_reference/
 arp_reference.zip
+
+# Guardrails / evals / monitoring outputs (final phase, Raj): generated, never committed
+reports/evals/
+reports/monitoring/
+reports/llm_validation/

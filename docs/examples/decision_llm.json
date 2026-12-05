@@ -1,0 +1,17 @@
+{
+  "status": "ok",
+  "period": "2025-05",
+  "scenario": "schema_change",
+  "model": "qwen2.5-coder-7b-arp-lora",
+  "model_digest": "sha256:0f3c9e1a",
+  "prompt_version": "p3",
+  "accuracy": {"current": 0.71, "baseline": 0.875, "drop_points": 16.5, "plan_current": 0.9, "plan_baseline": 0.925, "n_questions": 40},
+  "data_drift": {"share_drifted": 0.08, "drifted_columns": ["swipes.amount_usd"], "n_columns": 24, "report": "reports/monitoring/scenarios/schema_change/2025-05/evidently_data_drift.html"},
+  "schema_drift": {"drifted": true, "missing_columns": ["swipes_view.service_category", "tickets_view_qs.sla_breached"], "added_columns": ["swipes_view.expense_category"], "type_changes": []},
+  "question_drift": {"drifted": false, "js_distance": 0.04, "uncovered_share": 0.0, "domain_mix": {"cards": 0.2, "claims": 0.2, "support": 0.2, "billing": 0.15, "reserves": 0.15, "eligibility": 0.1}},
+  "retrain": true,
+  "reasons": [
+    "Schema drift: 2 governed columns missing (swipes_view.service_category, tickets_view_qs.sla_breached), 1 added (swipes_view.expense_category).",
+    "Execution accuracy fell 16.5 points (87.5% -> 71.0%), above the 5-point limit."
+  ]
+}
