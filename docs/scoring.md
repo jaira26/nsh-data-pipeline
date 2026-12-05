@@ -22,7 +22,8 @@ python -m nsh_pipeline.scoring.run --model-dir models/best --threshold 0.55     
 Plus `data/scoring/swipe_risk.json`: rows, flagged count and rate, mean risk, model version, threshold.
 
 The output is in its own folder (not `data/processed/`) because `data/processed` is the preprocess stage's
-DVC output; the warehouse loads `swipe_risk` from `params.yaml → scoring.out_dir`.
+DVC output; the warehouse loads `swipe_risk` from `params.yaml → scoring.out_dir` (governed view `swipe_risk`,
+see `docs/semantic_layer.md`).
 
 ## How it works
 - **Model:** the registry's production version (`params.yaml → registry`; `REGISTRY_BACKEND=gcp` reads Artifact

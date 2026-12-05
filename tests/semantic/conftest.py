@@ -1,4 +1,6 @@
 """Fixtures for the ARP data-layer tests: a warehouse built from the hand-made sample dataset."""
+import hashlib
+import json
 from datetime import date
 
 import pandas as pd
@@ -39,10 +41,33 @@ def processed_sample_dir(sample_tables, tmp_path_factory):
     return write_processed(tables, tmp_path_factory.mktemp("processed"))
 
 
+SCORE_THRESHOLD = 0.5
+SCORE_VERSION = "test-v1"
+
+
+def write_fake_scores(processed_dir, out_dir, threshold=SCORE_THRESHOLD, version=SCORE_VERSION):
+    """swipe_risk.parquet + .json like scoring.run writes: deterministic scores, denied swipes score higher."""
+    swipes = pd.read_parquet(processed_dir / "swipes.parquet")
+    noise = swipes["swipe_id"].map(lambda s: int(hashlib.sha256(s.encode()).hexdigest()[:8], 16) / 0xFFFFFFFF)
+    score = (0.1 + 0.5 * (swipes["status"] == "Denied") + 0.4 * noise).clip(0, 1)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame({"swipe_id": swipes["swipe_id"].astype(str), "risk_score": score, "risk_flag": score >= threshold,
+                  "model_version": version, "scored_at": pd.Timestamp("2025-06-16", tz="UTC")}
+                 ).to_parquet(out_dir / "swipe_risk.parquet", index=False)
+    (out_dir / "swipe_risk.json").write_text(json.dumps({"threshold": threshold, "model_version": version}),
+                                             encoding="utf-8")
+    return out_dir / "swipe_risk.parquet"
+
+
 @pytest.fixture(scope="session")
-def warehouse_path(processed_sample_dir, tmp_path_factory):
+def scoring_path(processed_sample_dir, tmp_path_factory):
+    return write_fake_scores(processed_sample_dir, tmp_path_factory.mktemp("scoring"))
+
+
+@pytest.fixture(scope="session")
+def warehouse_path(processed_sample_dir, scoring_path, tmp_path_factory):
     path = tmp_path_factory.mktemp("warehouse") / "arp.duckdb"
-    build_warehouse(processed_sample_dir, path, reference_date=REFERENCE_DATE)
+    build_warehouse(processed_sample_dir, path, reference_date=REFERENCE_DATE, scoring_path=scoring_path)
     return path
 
 

@@ -98,3 +98,43 @@ def test_claims_aging_uses_the_as_of_date(warehouse_path):
     con = connect(warehouse_path)
     rows = con.execute("SELECT aging_bucket, open_claims, as_of_date FROM claims_aging").fetchall()
     assert rows == [("90+", 1, date(2025, 6, 15))]  # the February claim is still open in June
+
+
+def test_swipe_risk_has_every_scored_swipe_with_its_threshold(warehouse_path, scoring_path):
+    import pandas as pd
+
+    con = connect(warehouse_path)
+    scores = pd.read_parquet(scoring_path)
+    view = con.execute("SELECT swipe_id, denial_probability, predicted_denied, threshold, model_version, client_id "
+                       "FROM swipe_risk ORDER BY swipe_id").df()
+    active = {r[0] for r in con.execute("SELECT client_id FROM clients_view").fetchall()}
+    assert set(view["client_id"]) <= active
+    merged = view.merge(scores, on="swipe_id")
+    assert len(merged) == len(view) > 0
+    assert (merged["denial_probability"] == merged["risk_score"]).all()
+    assert (merged["predicted_denied"] == merged["risk_flag"]).all()
+    assert set(view["threshold"]) == {0.5} and set(view["model_version"]) == {"test-v1"}
+    assert build_info(con)["scoring"]["model_version"] == "test-v1"
+
+
+def test_swipe_risk_never_shows_a_member(warehouse_path):
+    con = connect(warehouse_path)
+    columns = {r[0] for r in con.execute("DESCRIBE swipe_risk").fetchall()}
+    assert not columns & {"member_id", "nswid", "first_name", "last_name"}
+
+
+def test_swipe_risk_is_empty_without_scores(processed_sample_dir, tmp_path):
+    path = tmp_path / "arp.duckdb"
+    info = build_warehouse(processed_sample_dir, path, reference_date=date(2025, 6, 15),
+                           scoring_path=tmp_path / "missing.parquet")
+    con = connect(path)
+    assert con.execute("SELECT COUNT(*) FROM swipe_risk").fetchone()[0] == 0
+    assert info["scoring"] is None and info["row_counts"]["swipe_risk"] == 0
+
+
+def test_swipe_risk_follows_the_through_cut(processed_sample_dir, scoring_path, tmp_path):
+    path = tmp_path / "arp.duckdb"
+    build_warehouse(processed_sample_dir, path, reference_date=date(2025, 6, 15), through="2025-02",
+                    scoring_path=scoring_path)
+    latest = connect(path).execute("SELECT MAX(service_date) FROM swipe_risk").fetchone()[0]
+    assert latest is None or latest <= date(2025, 2, 28)

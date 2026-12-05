@@ -6,6 +6,7 @@ import pytest
 
 from nsh_pipeline.semantic.golden import (
     DIFFICULTIES,
+    SPLIT_PATTERN,
     SPLITS,
     assign_splits,
     check_questions,
@@ -146,3 +147,22 @@ def test_every_golden_plan_matches_its_own_sql(layer):
     wrong = {q["id"]: plan_differences(extract_plan(q["golden_sql"], layer), q["golden_plan"])
              for q in load_source("evals/golden_source.yaml")}
     assert not {qid: keys for qid, keys in wrong.items() if keys}
+
+
+def test_risk_questions_cover_every_difficulty_and_keep_other_splits():
+    """20 risk questions (a multiple of the 10-slot split pattern, so no other question changes split)."""
+    questions = load_source("evals/golden_source.yaml")
+    risk = [q for q in questions if q["domain"] == "risk"]
+    assert len(risk) == 20 and len(risk) % len(SPLIT_PATTERN) == 0
+    assert all("swipe_risk" in q["golden_plan"]["views"] for q in risk)
+    splits = assign_splits(questions)
+    for difficulty in DIFFICULTIES:
+        ids = [q["id"] for q in risk if q["difficulty"] == difficulty]
+        assert {"dev", "validation", "test"} <= {splits[i] for i in ids}, difficulty
+
+
+def test_risk_demo_report_is_a_golden_question():
+    """Conference demo report 6: clients with the most high-risk swipes this month."""
+    questions = load_source("evals/golden_source.yaml")
+    demo = [q for q in questions if q["question"].startswith("Which 10 clients have the most high-risk swipes")]
+    assert len(demo) == 1 and "predicted_denied" in demo[0]["golden_plan"]["filters"]

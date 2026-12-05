@@ -1,0 +1,73 @@
+view: swipe_risk
+domain: risk
+description: >
+  The denial model in the product: every swipe scored by the production swipe-denial model (phase 2), with
+  its predicted denial probability, whether it is flagged as high risk (probability at or above the model's
+  threshold) and the model version. Use it for expected denials, high-risk swipes and how well the flags
+  match the real outcome. Scores are predictions, not decisions: a flagged swipe is not a denied swipe.
+  No member column: risk is never shown next to a member.
+grain: one row per scored swipe
+tenant_column: client_id
+time_column: service_date
+columns:
+  - {name: swipe_id, type: VARCHAR, description: Swipe identifier (joins to swipes_view), phi: false}
+  - {name: client_id, type: VARCHAR, description: Employer (client) of the swipe, phi: false}
+  - {name: service_date, type: DATE, description: Date the service was received, phi: false}
+  - {name: service_month, type: DATE, description: First day of the service month, phi: false,
+     dimension: true, label: month}
+  - name: service_category
+    type: VARCHAR
+    description: Kind of expense
+    enum: [Dental, Drugs & Medicine, Medical, Vision]
+    phi: false
+    dimension: true
+    label: service category
+  - {name: amount_usd, type: DOUBLE, unit: USD, description: Amount swiped or requested, phi: false}
+  - {name: is_debit_card, type: BOOLEAN, description: "true = card swipe, false = manual claim", phi: false,
+     dimension: true, label: card vs manual claim}
+  - {name: needs_substantiation, type: BOOLEAN, description: The member must send a receipt, phi: false,
+     dimension: true, label: needs substantiation}
+  - name: actual_status
+    type: VARCHAR
+    description: Real adjudication outcome of the swipe (Pended = not decided yet)
+    enum: [Approved, Denied, Partial, Pended]
+    phi: false
+    dimension: true
+    label: actual outcome
+  - {name: denial_probability, type: DOUBLE, unit: ratio,
+     description: "Model's predicted probability that the swipe is denied (0-1)", phi: false}
+  - {name: predicted_denied, type: BOOLEAN,
+     description: "High-risk flag: denial_probability at or above the model's threshold", phi: false,
+     dimension: true, label: high-risk flag}
+  - {name: threshold, type: DOUBLE, unit: ratio, description: Decision threshold the model was promoted with,
+     phi: false}
+  - {name: model_version, type: VARCHAR, description: Registry version of the model that scored the swipe,
+     phi: false}
+  - {name: scored_at, type: TIMESTAMP, description: When the scores were computed (UTC), phi: false}
+joins:
+  - {view: clients_view, condition: swipe_risk.client_id = clients_view.client_id, relationship: many_to_one}
+  - {view: swipes_view, condition: swipe_risk.swipe_id = swipes_view.swipe_id, relationship: one_to_one}
+metrics:
+  - {name: scored_swipe_count, label: number of scored swipes, sql: "COUNT(*)",
+     description: Swipes scored by the denial model}
+  - {name: high_risk_swipe_count, label: number of high-risk swipes, sql: "COUNT(*) FILTER (WHERE predicted_denied)",
+     description: Swipes flagged as likely to be denied}
+  - {name: high_risk_rate, label: high-risk rate,
+     sql: "AVG(CASE WHEN predicted_denied THEN 1.0 ELSE 0.0 END)", unit: ratio,
+     description: "Share of swipes flagged as high risk (0-1)"}
+  - {name: expected_denial_rate, label: expected denial rate, sql: "AVG(denial_probability)", unit: ratio,
+     description: "Average predicted denial probability: the denial rate the model expects (0-1)"}
+  - {name: expected_denied_swipes, label: expected denied swipes, sql: "SUM(denial_probability)",
+     description: Number of denials the model expects (sum of probabilities)}
+  - {name: high_risk_amount_usd, label: amount at high risk,
+     sql: "SUM(amount_usd) FILTER (WHERE predicted_denied)", unit: USD,
+     description: Amount swiped on high-risk swipes}
+  - {name: high_risk_needing_substantiation, label: high-risk swipes needing a receipt,
+     sql: "COUNT(*) FILTER (WHERE predicted_denied AND needs_substantiation)",
+     description: High-risk swipes that also need substantiation (the follow-up queue)}
+  - {name: flag_precision, label: share of high-risk swipes actually denied,
+     sql: "COUNT(*) FILTER (WHERE predicted_denied AND actual_status = 'Denied') * 1.0 / NULLIF(COUNT(*) FILTER (WHERE predicted_denied AND actual_status <> 'Pended'), 0)",
+     unit: ratio, description: "Of the decided high-risk swipes, the share that were denied (0-1)"}
+  - {name: denial_recall, label: share of denials that were flagged,
+     sql: "COUNT(*) FILTER (WHERE predicted_denied AND actual_status = 'Denied') * 1.0 / NULLIF(COUNT(*) FILTER (WHERE actual_status = 'Denied'), 0)",
+     unit: ratio, description: "Of the denied swipes, the share the model flagged (0-1)"}
