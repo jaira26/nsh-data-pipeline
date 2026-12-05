@@ -202,7 +202,11 @@ def test_unreadable_baseline_exits_2(cli, tmp_path):
 def test_nl2sql_model_unavailable_exits_2(cli, monkeypatch):
     import sys
 
-    monkeypatch.setitem(sys.modules, "nsh_pipeline.nl2sql.engine", None)   # engine not importable
+    import nsh_pipeline.nl2sql as package
+
+    # engine not importable, even when an earlier test already imported it (CI runs every test in one process)
+    monkeypatch.setitem(sys.modules, "nsh_pipeline.nl2sql.engine", None)
+    monkeypatch.delattr(package, "engine", raising=False)
     assert cli("--split", "test", "--model", "nl2sql") == 2
 
 
