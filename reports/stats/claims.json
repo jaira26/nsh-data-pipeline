@@ -1,49 +1,49 @@
 {
   "table": "claims",
-  "row_count": 66,
+  "row_count": 223,
   "columns": {
     "claim_number": {
       "kind": "text",
       "null_count": 0,
       "null_rate": 0.0,
-      "distinct": 66
+      "distinct": 223
     },
     "member_id": {
       "kind": "text",
       "null_count": 0,
       "null_rate": 0.0,
-      "distinct": 66
+      "distinct": 197
     },
     "client_id": {
       "kind": "text",
       "null_count": 0,
       "null_rate": 0.0,
-      "distinct": 34,
+      "distinct": 47,
       "top": [
         {
-          "value": "a00000000000000000000021",
-          "count": 8,
-          "share": 0.121212
-        },
-        {
           "value": "a00000000000000000000023",
-          "count": 7,
-          "share": 0.106061
+          "count": 33,
+          "share": 0.147982
         },
         {
-          "value": "a00000000000000000000004",
-          "count": 4,
-          "share": 0.060606
+          "value": "a00000000000000000000057",
+          "count": 20,
+          "share": 0.089686
         },
         {
-          "value": "a00000000000000000000024",
-          "count": 4,
-          "share": 0.060606
+          "value": "a00000000000000000000009",
+          "count": 15,
+          "share": 0.067265
         },
         {
-          "value": "a00000000000000000000042",
-          "count": 3,
-          "share": 0.045455
+          "value": "a00000000000000000000010",
+          "count": 15,
+          "share": 0.067265
+        },
+        {
+          "value": "a00000000000000000000027",
+          "count": 11,
+          "share": 0.049327
         }
       ],
       "top_complete": false
@@ -56,23 +56,23 @@
       "top": [
         {
           "value": "Medical",
-          "count": 38,
-          "share": 0.575758
+          "count": 126,
+          "share": 0.565022
         },
         {
           "value": "Drugs & Medicine",
-          "count": 14,
-          "share": 0.212121
+          "count": 58,
+          "share": 0.26009
         },
         {
           "value": "Dental",
-          "count": 10,
-          "share": 0.151515
+          "count": 24,
+          "share": 0.107623
         },
         {
           "value": "Vision",
-          "count": 4,
-          "share": 0.060606
+          "count": 15,
+          "share": 0.067265
         }
       ],
       "top_complete": true
@@ -81,30 +81,30 @@
       "kind": "number",
       "null_count": 0,
       "null_rate": 0.0,
-      "min": 44.72,
-      "max": 1868.93,
-      "mean": 352.014697,
-      "std": 339.678674,
-      "median": 231.455
+      "min": 20.0,
+      "max": 2098.58,
+      "mean": 316.440673,
+      "std": 319.983967,
+      "median": 228.74
     },
     "approved_usd": {
       "kind": "number",
       "null_count": 0,
       "null_rate": 0.0,
       "min": 0.0,
-      "max": 1868.93,
-      "mean": 247.013182,
-      "std": 323.82593,
-      "median": 130.77
+      "max": 2098.58,
+      "mean": 228.698789,
+      "std": 321.224361,
+      "median": 116.27
     },
     "denied_usd": {
       "kind": "number",
       "null_count": 0,
       "null_rate": 0.0,
       "min": 0.0,
-      "max": 1373.38,
-      "mean": 42.532424,
-      "std": 183.800572,
+      "max": 772.65,
+      "mean": 28.385247,
+      "std": 102.988113,
       "median": 0.0
     },
     "status": {
@@ -115,28 +115,28 @@
       "top": [
         {
           "value": "Approved",
-          "count": 45,
-          "share": 0.681818
+          "count": 154,
+          "share": 0.690583
         },
         {
           "value": "Denied",
-          "count": 8,
-          "share": 0.121212
+          "count": 23,
+          "share": 0.103139
         },
         {
           "value": "New",
-          "count": 7,
-          "share": 0.106061
+          "count": 18,
+          "share": 0.080717
         },
         {
           "value": "In Progress",
-          "count": 4,
-          "share": 0.060606
+          "count": 17,
+          "share": 0.076233
         },
         {
           "value": "Approved - High Dollar",
-          "count": 1,
-          "share": 0.015152
+          "count": 7,
+          "share": 0.03139
         }
       ],
       "top_complete": false
@@ -145,22 +145,27 @@
       "kind": "text",
       "null_count": 0,
       "null_rate": 0.0,
-      "distinct": 3,
+      "distinct": 4,
       "top": [
         {
           "value": "Standard",
-          "count": 57,
-          "share": 0.863636
+          "count": 183,
+          "share": 0.820628
+        },
+        {
+          "value": "Potential Duplicate",
+          "count": 17,
+          "share": 0.076233
         },
         {
           "value": "Needs Review",
-          "count": 6,
-          "share": 0.090909
+          "count": 15,
+          "share": 0.067265
         },
         {
           "value": "High Dollar",
-          "count": 3,
-          "share": 0.045455
+          "count": 8,
+          "share": 0.035874
         }
       ],
       "top_complete": true
@@ -173,18 +178,18 @@
       "top": [
         {
           "value": "Medium",
-          "count": 36,
-          "share": 0.545455
+          "count": 118,
+          "share": 0.529148
         },
         {
           "value": "Low",
-          "count": 27,
-          "share": 0.409091
+          "count": 97,
+          "share": 0.434978
         },
         {
           "value": "High",
-          "count": 3,
-          "share": 0.045455
+          "count": 8,
+          "share": 0.035874
         }
       ],
       "top_complete": true
@@ -193,15 +198,15 @@
       "kind": "datetime",
       "null_count": 0,
       "null_rate": 0.0,
-      "min": "2025-01-05T00:00:00+00:00",
-      "max": "2025-06-25T00:00:00+00:00"
+      "min": "2022-07-10T00:00:00+00:00",
+      "max": "2025-06-15T00:00:00+00:00"
     },
     "closed_at": {
       "kind": "datetime",
-      "null_count": 12,
-      "null_rate": 0.181818,
-      "min": "2025-01-17T00:00:00+00:00",
-      "max": "2025-07-14T00:00:00+00:00"
+      "null_count": 39,
+      "null_rate": 0.174888,
+      "min": "2022-07-16T00:00:00+00:00",
+      "max": "2025-06-12T00:00:00+00:00"
     }
   }
 }

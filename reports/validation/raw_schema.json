@@ -19,43 +19,43 @@
     {
       "table": "wex_claims",
       "status": "passed",
-      "rows": 4906,
+      "rows": 16584,
       "errors": []
     },
     {
       "table": "claims",
       "status": "passed",
-      "rows": 70,
+      "rows": 241,
       "errors": []
     },
     {
       "table": "tickets",
       "status": "passed",
-      "rows": 167,
+      "rows": 744,
       "errors": []
     },
     {
       "table": "bills",
       "status": "passed",
-      "rows": 372,
+      "rows": 1914,
       "errors": []
     },
     {
       "table": "reserves",
       "status": "passed",
-      "rows": 372,
+      "rows": 1914,
       "errors": []
     },
     {
       "table": "nse_transaction_daily_logs",
       "status": "passed",
-      "rows": 4279,
+      "rows": 14596,
       "errors": []
     },
     {
       "table": "debit_card_status",
       "status": "passed",
-      "rows": 1719,
+      "rows": 1712,
       "errors": []
     }
   ]

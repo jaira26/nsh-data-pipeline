@@ -1,6 +1,6 @@
 {
   "table": "bill_lines",
-  "row_count": 6499,
+  "row_count": 24694,
   "columns": {
     "client_id": {
       "kind": "text",
@@ -12,14 +12,14 @@
       "kind": "datetime",
       "null_count": 0,
       "null_rate": 0.0,
-      "min": "2025-01-01T00:00:00+00:00",
+      "min": "2022-07-01T00:00:00+00:00",
       "max": "2025-06-01T00:00:00+00:00"
     },
     "member_id": {
       "kind": "text",
       "null_count": 0,
       "null_rate": 0.0,
-      "distinct": 1216
+      "distinct": 1252
     },
     "plan_name": {
       "kind": "text",
@@ -29,28 +29,28 @@
       "top": [
         {
           "value": "NSW Anthem 5000/10000",
-          "count": 957,
-          "share": 0.147253
-        },
-        {
-          "value": "NSW BCBS 3000/6000",
-          "count": 723,
-          "share": 0.111248
+          "count": 4143,
+          "share": 0.167774
         },
         {
           "value": "NSW Anthem 2000/4000",
-          "count": 701,
-          "share": 0.107863
+          "count": 2699,
+          "share": 0.109298
         },
         {
           "value": "NSW BSC 3000/6000",
-          "count": 515,
-          "share": 0.079243
+          "count": 2354,
+          "share": 0.095327
+        },
+        {
+          "value": "NSW BCBS 3000/6000",
+          "count": 2245,
+          "share": 0.090913
         },
         {
           "value": "NSW Anthem 3000/6000",
-          "count": 475,
-          "share": 0.073088
+          "count": 1368,
+          "share": 0.055398
         }
       ],
       "top_complete": false
@@ -63,28 +63,28 @@
       "top": [
         {
           "value": "Anthem",
-          "count": 2221,
-          "share": 0.341745
+          "count": 8621,
+          "share": 0.349113
         },
         {
           "value": "BCBS",
-          "count": 1435,
-          "share": 0.220803
+          "count": 4867,
+          "share": 0.197092
         },
         {
           "value": "BSC",
-          "count": 1283,
-          "share": 0.197415
+          "count": 4674,
+          "share": 0.189277
         },
         {
           "value": "Cigna",
-          "count": 836,
-          "share": 0.128635
+          "count": 3959,
+          "share": 0.160322
         },
         {
           "value": "Aetna",
-          "count": 724,
-          "share": 0.111402
+          "count": 2573,
+          "share": 0.104195
         }
       ],
       "top_complete": true
@@ -95,9 +95,9 @@
       "null_rate": 0.0,
       "min": 452.44,
       "max": 899.6,
-      "mean": 678.961199,
-      "std": 99.863101,
-      "median": 674.47
+      "mean": 687.927292,
+      "std": 102.411758,
+      "median": 688.29
     },
     "admin_fee_usd": {
       "kind": "number",
@@ -115,9 +115,9 @@
       "null_rate": 0.0,
       "min": 135.73,
       "max": 269.88,
-      "mean": 203.688355,
-      "std": 29.959103,
-      "median": 202.34
+      "mean": 206.378344,
+      "std": 30.72367,
+      "median": 206.49
     },
     "broker_fee_usd": {
       "kind": "number",

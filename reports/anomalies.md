@@ -2,7 +2,7 @@
 
 - Processed data: `data/processed`
 - As of: 2025-06-15  |  mode: `strict`
-- Critical failures: **0**  |  warnings: **1**
+- Critical failures: **0**  |  warnings: **0**
 
 | Check | Severity | Result | Count | Message |
 |---|---|---|---|---|
@@ -13,17 +13,7 @@
 | `unparseable_money` | critical | pass | 0 | every money value parsed to a number |
 | `active_client_count` | warning | pass | 0 | 48 active clients, expected 42-60 for scale 'small' |
 | `enum_violations` | warning | pass | 0 | every enum value is in the contract A5 lists |
-| `future_dates` | warning | **FAIL** | 5 | 5 records dated after the as-of date 2025-06-15 |
+| `future_dates` | warning | pass | 0 | no service or creation date after 2025-06-15 |
 | `negative_amounts` | warning | pass | 0 | no negative paid, requested or billed amounts |
 | `term_before_hire` | warning | pass | 0 | no termination date before a hire date |
 | `distribution_drift` | warning | pass | 0 | no drift beyond the thresholds |
-
-## `future_dates` (warning)
-
-5 records dated after the as-of date 2025-06-15
-
-Sample records: `claims:CLM-100018`, `claims:CLM-100023`, `claims:CLM-100024`, `claims:CLM-100056`, `claims:CLM-100060`
-
-```
-claims.created_at: {'count': 5, 'max': '2025-06-25T00:00:00+00:00'}
-```
