@@ -429,3 +429,63 @@ stream:
       extra_delay_days: 45             # ... by 45 days more than data_feed.label_delay_days
     concept_drift:                     # same features, new denial behaviour -> performance drop
       flip_category: Dental            # Dental denials become rare and Medical denials common
+# Text-to-SQL engine (final phase, Kalpan). See docs/nl2sql.md. LLM_BASE_URL / LLM_MODEL (env) override llm.
+llm:
+  backend: ollama                  # ollama | openai (any OpenAI-compatible server: vLLM, a Vertex AI endpoint)
+  base_url: http://localhost:11434
+  model: qwen2.5-coder:7b          # the selected model; nsh-sql-ft:<version> once fine-tuned and promoted
+  temperature: 0.0                 # deterministic: same question, same SQL
+  seed: 42
+  max_tokens: 512
+  timeout_s: 120
+  retries: 2
+nl2sql:
+  max_rows: 1000                   # rows returned (row_count still counts all)
+  max_views: 4                     # governed views shown in the prompt
+  few_shot: 3                      # most similar DEV-split golden questions (never validation or test)
+  repair_attempts: 1               # one repair turn after a DuckDB error, unknown view or unparseable reply
+  examples: evals/questions.jsonl
+  examples_source: evals/golden_source.yaml
+
+# LLM fine-tuning (final phase, Kalpan). See docs/finetuning.md. Defaults: nsh_pipeline/finetune/settings.py.
+finetune:
+  base_model: Qwen/Qwen2.5-Coder-7B-Instruct
+  quick_model: Qwen/Qwen2.5-Coder-1.5B-Instruct
+  sft_dir: data/finetune_sft       # chat examples in the engine's prompt format (DVC stage finetune_examples)
+  output_dir: models/llm
+  reports_dir: reports/finetune
+  distractor_views: 1
+  refusal_share: 0.03
+  clarify_share: 0.02
+  few_shot: 3                      # = nl2sql.few_shot: training prompt = inference prompt
+  max_seq_len: 2048
+  lora: {r: 16, alpha: 32, dropout: 0.05}
+  train: {learning_rate: 0.0002, epochs: 2, batch_size: 4, grad_accum: 4}
+  search:                          # tune: each trial overrides these keys
+    - {lora.r: 8, lora.alpha: 16, train.learning_rate: 0.0002}
+    - {lora.r: 16, lora.alpha: 32, train.learning_rate: 0.0002}
+    - {lora.r: 16, lora.alpha: 32, train.learning_rate: 0.0001, train.epochs: 3}
+    - {lora.r: 32, lora.alpha: 64, train.learning_rate: 0.0001}
+  eval_split: validation
+  selection:
+    latency_budget_ms: 8000        # p95 per answer on the serving machine
+    min_improvement: 0.0           # accuracy a new model must add over production
+  export: {quantization: Q4_K_M, ollama_name: nsh-sql-ft}
+  vertex:                          # project from GCP_PROJECT_ID; one L4 GPU
+    region: us-central1
+    machine_type: g2-standard-8
+    accelerator: NVIDIA_L4
+    staging_bucket: ""             # gs://<bucket> in the existing project (Hiral's infrastructure)
+    service_account: ""
+  mlflow: {experiment: nsh-llm-finetune}
+
+# Denial-model retraining loop (final phase, Kalpan). See docs/retraining.md.
+retraining:
+  decision_dir: reports/monitoring/denial   # <period>/decision.json from monitoring (Raj)
+  out_dir: reports/retraining               # <period>/retrain.json + history.jsonl
+  cooldown_days: 7
+  max_per_week: 2
+  min_labelled_rows: 500
+  training_dir: data/training
+  reports_dir: reports/model
+  notify: true                              # Slack / email from .env (SLACK_WEBHOOK_URL, SMTP_*)

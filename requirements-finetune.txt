@@ -1,0 +1,10 @@
+# Fine-tuning stack (GPU machine / Vertex AI job only; not needed for the engine, the API or CI).
+# Installed by the Vertex AI job: pip install -e . -r requirements-finetune.txt
+torch>=2.4
+transformers>=4.46
+peft>=0.13
+trl>=0.12
+bitsandbytes>=0.44
+accelerate>=1.0
+datasets>=3.0
+google-cloud-aiplatform>=1.70

@@ -258,3 +258,6 @@ arp_reference.zip
 reports/evals/
 reports/monitoring/
 reports/llm_validation/
+
+# Retraining loop runtime state (outcomes, history): attached to PRs / runs, not committed
+reports/retraining/
