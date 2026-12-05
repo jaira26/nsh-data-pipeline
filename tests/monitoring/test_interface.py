@@ -42,8 +42,10 @@ def test_llm_cli_writes_decision(tmp_path, monitoring_data):
     assert decision["retrain"] is False and decision["scenario"] == "baseline"
 
 
-def test_denial_cli_writes_decision_with_pr36_keys(tmp_path):
-    assert denial.main(["--period", "2025-05", "--scenario", "late_labels", "--out-dir", str(tmp_path)]) == 0
+def test_denial_cli_writes_decision_with_pr36_keys(tmp_path, denial_data):
+    assert denial.main(["--period", "2025-05", "--scenario", "late_labels", "--out-dir", str(tmp_path),
+                        "--stream-dir", str(denial_data["stream"]), "--training-dir", str(denial_data["training"]),
+                        "--model-dir", str(denial_data["model"])]) == 0
     decision = json.loads((tmp_path / "2025-05" / "decision.json").read_text(encoding="utf-8"))
     assert set(DENIAL_DECISION_FIELDS) <= set(decision) and PR36_KEYS <= set(decision)
     assert set(DENIAL_DRIFT_FIELDS) <= set(decision["data_drift"])

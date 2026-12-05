@@ -40,3 +40,23 @@ def monitoring_data(tmp_path_factory, layer):
 @pytest.fixture(autouse=True)
 def no_ci_variable(monkeypatch):
     monkeypatch.delenv("CI", raising=False)
+
+
+DENIAL_GENERATED = {**GENERATED, "scales": {"test": {"clients": 80, "max_members_per_client": 100}}}
+
+
+@pytest.fixture(scope="session")
+def denial_data(tmp_path_factory):
+    """Feed months, the latest-window training split through 2025-03 and the stub production model trained on it.
+    About 900 labels arrive for a monitored month (above min_labels 500); late_labels leaves about 350."""
+    from nsh_pipeline.modeling.train import train_stub
+    from nsh_pipeline.stream.feed import build_feed
+    from nsh_pipeline.stream.window import build_latest_window
+
+    root = tmp_path_factory.mktemp("denial_data")
+    generate_data(DENIAL_GENERATED, root / "raw")
+    run_preprocess(root / "raw", root / "processed", DENIAL_GENERATED["reference_date"])
+    build_feed(root / "processed", root / "stream", label_delay_days=30)
+    build_latest_window("2025-03", root / "stream", root / "training", params={"data_feed": {"label_delay_days": 30}})
+    train_stub(root / "training", root / "models")
+    return {"stream": root / "stream", "training": root / "training", "model": root / "models" / "best"}

@@ -20,9 +20,13 @@ key the reverted PR #36 trigger read: period, model_version, retrain, reasons, p
     period, model_version, scenario, status, decision_type ("full" | "drift_only")
     data_drift   {psi: {feature: value}, ks: {feature: {statistic, p_value}},
                   categorical: {feature: {chi2_p_value, js_distance}},
-                  drifted_features: [...], share_drifted, evidently_report}
-    performance  {pr_auc, recall, precision, f1, labels_available, baseline_pr_auc, threshold}
-                 metrics are null when labels_available < monitoring.denial.min_labels (drift-only decision)
+                  drifted_features: [...], share_drifted, n_features, not_counted, why, reference_rows,
+                  current_rows, evidently_report (+ evidently_reason when "unavailable")}
+                 the month's features vs the phase-2 TRAIN split; calendar features are reported, not counted
+    performance  {pr_auc, recall, precision, f1, labels_available, baseline_pr_auc, threshold, positive_rate,
+                  as_of, window}: only labels with label_available_date <= as_of; metrics are null when
+                 labels_available < monitoring.denial.min_labels (drift-only decision)
+    notes        why a decision is drift-only
     retrain      bool
     reasons      readable sentences
 """

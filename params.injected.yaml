@@ -391,8 +391,10 @@ monitoring:
     ks_min_statistic: 0.10             # (large months make tiny KS differences "significant")
     chi2_p_value: 0.01                 # categorical feature drifted when chi-square p < 0.01 ...
     js_threshold: 0.10                 # ... and Jensen-Shannon distance > 0.10
-    max_share_drifted: 0.25            # retrain when more than this share of the 12 features drifted
+    max_share_drifted: 0.25            # retrain when more than this share of the counted features drifted
     min_labels: 500                    # fewer labels available at as-of -> drift-only decision
+    performance_months: 2              # performance on swipes of this month and the one before, labels arrived by as_of
+    calendar_features: [service_month] # reported, not counted as drift (constant inside one month)
     min_pr_auc: 0.20                   # = model_validation.min_pr_auc
     max_pr_auc_drop: 0.05              # vs the production model's test PR-AUC
 
