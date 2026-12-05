@@ -276,3 +276,18 @@ stages:
       - finetune.clarify_share
     outs:
       - data/finetune_sft
+
+  # Final phase (Kalpan): every swipe scored by the production denial model -> data/scoring/swipe_risk.parquet.
+  scoring:
+    cmd: python -m nsh_pipeline.scoring.run --processed-dir data/processed --params params.yaml
+    deps:
+      - data/processed
+      - reports/model/registry_decision.json
+      - src/nsh_pipeline/scoring/run.py
+      - src/nsh_pipeline/modeling/features.py
+    params:
+      - scoring
+      - registry
+    outs:
+      - data/scoring
+    always_changed: true                 # the production model lives in the registry, outside DVC

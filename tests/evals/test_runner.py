@@ -199,8 +199,21 @@ def test_unreadable_baseline_exits_2(cli, tmp_path):
     assert cli("--split", "test", "--baseline", str(tmp_path / "missing.json")) == 2
 
 
-def test_nl2sql_model_unavailable_exits_2(cli):
+def test_nl2sql_model_unavailable_exits_2(cli, monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "nsh_pipeline.nl2sql.engine", None)   # engine not importable
     assert cli("--split", "test", "--model", "nl2sql") == 2
+
+
+def test_nl2sql_model_runs_the_engine(cli, monkeypatch):
+    """Kalpan's engine loads (no network: a stand-in LLM that refuses everything), so the gate fails (exit 1)."""
+    from nsh_pipeline.nl2sql import engine
+    from nsh_pipeline.nl2sql.llm import FakeLLM
+
+    monkeypatch.setattr(engine, "make_client", lambda settings: FakeLLM(lambda m: {"action": "refuse",
+                                                                                   "reason": "stand-in"}))
+    assert cli("--split", "test", "--model", "nl2sql") == 1
 
 
 def test_unknown_split_and_model_are_argument_errors(cli):

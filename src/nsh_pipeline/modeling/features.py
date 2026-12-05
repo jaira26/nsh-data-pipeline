@@ -45,11 +45,15 @@ def _current_medical_plan(member_benefits: pd.DataFrame) -> pd.DataFrame:
     return latest[["member_id", "carrier", "plan_name"]]
 
 
-def build_training_frame(tables: dict[str, pd.DataFrame]) -> pd.DataFrame:
-    """One row per decided swipe with exactly TRAINING_COLUMNS, sorted by service date."""
+def build_feature_frame(tables: dict[str, pd.DataFrame], decided_only: bool = True) -> pd.DataFrame:
+    """One row per swipe with the ID, feature and slice columns plus ``status``, sorted by service date.
+
+    decided_only=False keeps pended swipes too (scoring rates every swipe); rows missing a feature are dropped.
+    """
     swipes = tables["swipes"].copy()
     swipes["prior_denials_90d"] = prior_denials(swipes)  # history uses every swipe, before filtering
-    swipes = swipes[swipes["status"].isin(list(DECIDED_STATUSES))]
+    if decided_only:
+        swipes = swipes[swipes["status"].isin(list(DECIDED_STATUSES))]
     members = tables["members"][["member_id", "age_band", "coverage_tier", "hire_date", "is_vip"]]
     clients = tables["clients"][["client_id", "group_size_bucket", "state"]]
     df = (swipes
@@ -59,7 +63,14 @@ def build_training_frame(tables: dict[str, pd.DataFrame]) -> pd.DataFrame:
     df["plan_deductible"] = df["plan_name"].map(plan_deductible)
     df["tenure_days"] = (df["service_date"] - df["hire_date"]).dt.days
     df["service_month"] = df["service_date"].dt.month
-    df[LABEL_COLUMN] = df["status"].map(DECIDED_STATUSES).astype(int)
     df = df.dropna(subset=["amount_usd", "service_date", "tenure_days", "plan_deductible"])
     df["tenure_days"] = df["tenure_days"].astype(int)
-    return df.sort_values(["service_date", "swipe_id"]).reset_index(drop=True)[TRAINING_COLUMNS]
+    columns = [c for c in TRAINING_COLUMNS if c != LABEL_COLUMN] + ["status"]
+    return df.sort_values(["service_date", "swipe_id"]).reset_index(drop=True)[columns]
+
+
+def build_training_frame(tables: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """One row per decided swipe with exactly TRAINING_COLUMNS, sorted by service date."""
+    df = build_feature_frame(tables, decided_only=True)
+    df[LABEL_COLUMN] = df["status"].map(DECIDED_STATUSES).astype(int)
+    return df[TRAINING_COLUMNS]
