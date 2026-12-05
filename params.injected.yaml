@@ -243,3 +243,9 @@ data_feed:
     validation_days: 30            # validation = the 30 days before the test window
     test_days: 30                  # test = the last 30 labelled days
     train_months: null             # null = all earlier history; N = only the N months before validation
+
+# Denial-risk scoring (final phase, Kalpan). See docs/scoring.md.
+# Every swipe scored by the registry's production model (at its promoted threshold) -> swipe_risk.
+scoring:
+  out_dir: data/scoring            # swipe_risk.parquet (+ swipe_risk.json summary); the warehouse loads it
+  file: swipe_risk.parquet
