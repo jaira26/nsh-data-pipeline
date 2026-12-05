@@ -204,3 +204,61 @@ def test_cli(fixture_params, denial_data, tmp_path):
     assert written["decision_type"] == "drift_only"
     assert denial.main(["--period", "2023-01"] + common[2:]) == 2                # no feed month
     assert denial.main(common[:-4] + ["--model-dir", str(tmp_path / "none"), "--out-dir", str(tmp_path)]) == 2
+
+
+@pytest.fixture
+def broken_stream(denial_data, tmp_path):
+    """A copy of the feed whose month can be broken one column at a time."""
+    import shutil
+    stream = tmp_path / "stream"
+    shutil.copytree(denial_data["stream"], stream)
+
+    def drop(table, column, months=(PERIOD,)):
+        for month in months:
+            path = stream / month / f"{table}.parquet"
+            pd.read_parquet(path).drop(columns=[column]).to_parquet(path, index=False)
+        return {**denial_data, "stream": stream}
+    return drop
+
+
+def read_decision(out):
+    return json.loads((out / PERIOD / "decision.json").read_text(encoding="utf-8"))
+
+
+def test_a_missing_feature_column_is_a_schema_error(fixture_params, broken_stream, tmp_path):
+    data = broken_stream("clients", "state")                    # snapshot table: gone from the month's data
+    out = tmp_path / "out"
+    with pytest.raises(denial.DenialSchemaError) as caught:
+        denial.run_denial_monitoring(fixture_params, PERIOD, "baseline", out, stream_dir=data["stream"],
+                                     training_dir=data["training"], model_dir=data["model"])
+    assert caught.value.missing == ["state"]
+    decision = read_decision(out)
+    assert decision == caught.value.decision
+    assert decision["status"] == "schema_error" and decision["decision_type"] == "schema_error"
+    assert decision["retrain"] is False and decision["schema_error"]["missing_columns"] == ["state"]
+    assert len(decision["reasons"]) == 1 and "Schema error in the 2025-05 feed" in decision["reasons"][0]
+    assert "state" in decision["reasons"][0] and "retrain is false" in decision["reasons"][0]
+    assert set(PR36_KEYS) <= set(decision) and decision["performance"]["labels_available"] == 0
+    assert decision["schema_error"]["expected_features"] == FEATURE_COLUMNS
+
+
+def test_a_feature_dropped_from_the_month_only_is_a_schema_error(fixture_params, broken_stream, tmp_path):
+    data = broken_stream("swipes", "service_category")          # earlier months still have it: null in May
+    out = tmp_path / "out"
+    with pytest.raises(denial.DenialSchemaError):
+        denial.run_denial_monitoring(fixture_params, PERIOD, "data_shift", out, stream_dir=data["stream"],
+                                     training_dir=data["training"], model_dir=data["model"])
+    decision = read_decision(out)
+    assert decision["status"] == "schema_error" and decision["retrain"] is False
+    assert decision["schema_error"]["empty_columns"] == ["service_category"]
+    assert "service_category" in decision["reasons"][0]
+
+
+def test_cli_exits_2_on_a_schema_error_and_still_writes_the_decision(fixture_params, broken_stream, tmp_path):
+    data = broken_stream("clients", "state")
+    out = tmp_path / "out"
+    code = denial.main(["--period", PERIOD, "--stream-dir", str(data["stream"]), "--training-dir",
+                        str(data["training"]), "--model-dir", str(data["model"]), "--out-dir", str(out)])
+    assert code == 2
+    decision = read_decision(out)
+    assert decision["status"] == "schema_error" and decision["retrain"] is False

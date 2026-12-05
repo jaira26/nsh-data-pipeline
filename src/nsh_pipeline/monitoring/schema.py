@@ -17,7 +17,8 @@ LLM decision (reports/monitoring/<period>/decision.json, read by Hiral's monitor
 
 Denial decision (reports/monitoring/denial/<period>/decision.json, read by Kalpan's retraining.run). Keeps every
 key the reverted PR #36 trigger read: period, model_version, retrain, reasons, performance.labels_available (int).
-    period, model_version, scenario, status, decision_type ("full" | "drift_only")
+    period, model_version, scenario, status ("ok" | "schema_error"), decision_type ("full" | "drift_only" |
+    "schema_error")
     data_drift   {psi: {feature: value}, ks: {feature: {statistic, p_value}},
                   categorical: {feature: {chi2_p_value, js_distance}},
                   drifted_features: [...], share_drifted, n_features, not_counted, why, reference_rows,
@@ -27,6 +28,9 @@ key the reverted PR #36 trigger read: period, model_version, retrain, reasons, p
                   as_of, window}: only labels with label_available_date <= as_of; metrics are null when
                  labels_available < monitoring.denial.min_labels (drift-only decision)
     notes        why a decision is drift-only
+    schema_error {missing_columns, empty_columns, expected_features}: only when status is "schema_error" (a model
+                 feature is missing from, or empty in, the month's data); retrain is false, reasons says why, and
+                 the CLI exits 2
     retrain      bool
     reasons      readable sentences
 """
@@ -37,7 +41,7 @@ LLM_DECISION_FIELDS = ("period", "model", "accuracy", "data_drift", "schema_drif
 DENIAL_DECISION_FIELDS = ("period", "model_version", "data_drift", "performance", "retrain", "reasons")
 DENIAL_DRIFT_FIELDS = ("psi", "ks", "drifted_features", "share_drifted")
 DENIAL_PERFORMANCE_FIELDS = ("pr_auc", "recall", "precision", "f1", "labels_available")
-DECISION_TYPES = ("full", "drift_only")
+DECISION_TYPES = ("full", "drift_only", "schema_error")
 
 
 def check_period(period: str) -> str:

@@ -15,6 +15,8 @@ Two monthly monitors each write a `decision.json` with `retrain` and readable `r
 
 **Exit codes:** both commands exit 0 whenever `decision.json` is written, including when it says retrain, and 2
 when the run cannot start. Workflows must branch on `retrain` in the file, never on the exit code (decision 130).
+One exception: when the month's data lacks a denial-model feature, `monitoring.denial` writes a `schema_error`
+decision (with `retrain: false`) and still exits 2, so the workflow stops and someone fixes the feed (decision 139).
 
 Every drift statistic that drives a decision is computed with scipy (`monitoring/stats.py`). The Evidently HTML
 report next to each `decision.json` (`evidently_data_drift.html`) is for people:
@@ -54,6 +56,7 @@ fires, and the training-window check flags every month from the fifth month on.
 | Data drift | The month's swipes, featurised as known on its last day, are compared with the **train split**. For the 5 numeric features: PSI on 10 train-quantile bins, and KS. For the 7 categorical features: chi-square and Jensen-Shannon. A numeric feature drifted when PSI > 0.20, or KS p < 0.01 with statistic > 0.10. A categorical feature drifted when chi-square p < 0.01 and JS > 0.10. `service_month` is reported but not counted, because it is constant within one month. | Any counted numeric feature has PSI ≥ 0.25, or the drifted share is ≥ 0.25. PSI from 0.10 to 0.25 adds a `"Warning: ..."` reason that does not retrain. |
 | Performance | Counts only labels with `label_available_date <= as_of` (the month's last day), for swipes of this month and the one before (`performance_months: 2`). Labels arrive 30 days after the swipe, so a month's own swipes are hardly labelled yet. PR-AUC, recall, precision and F1 are computed at the production threshold. | PR-AUC more than 0.05 below the model's own test-split PR-AUC (the main trigger), or below the safety minimum 0.10. |
 | Labels | Fewer than `min_labels` (500) available labels gives `decision_type: drift_only`. | Performance metrics are null and only drift can retrain; a note says why. |
+| Feature schema | Every `FEATURE_COLUMNS` feature must be present in the month's data and non-null on at least one of the month's swipes. | Never. A missing or empty feature gives `status` and `decision_type` `schema_error`, `retrain: false`, one reason naming the columns, a `schema_error` block (`missing_columns`, `empty_columns`, `expected_features`) and exit code 2. |
 
 The decision keeps every key the PR #36 trigger read: `period`, `model_version`, `retrain`, `reasons` and
 `performance.labels_available` (an int).

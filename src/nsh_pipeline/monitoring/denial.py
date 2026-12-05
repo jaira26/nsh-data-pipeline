@@ -28,13 +28,15 @@ minimum min_pr_auc (decision 136).
 
 Scenarios (params.yaml -> stream.scenarios): data_shift (features), late_labels (share of labels delayed by
 extra_delay_days), concept_drift (flip_category's denials become rare and the largest other category's common).
-Exit code 0 when decision.json is written, 2 when the run cannot start.
+Exit code 0 when decision.json is written, 2 when the run cannot start or the month's data lacks a model feature
+(a "schema_error" decision.json with retrain false and the reason is still written; decision 139).
 """
 from __future__ import annotations
 
 import argparse
 import json
 import logging
+import re
 from pathlib import Path
 
 import numpy as np
@@ -54,6 +56,35 @@ logger = logging.getLogger(__name__)
 
 class DenialSetupError(RuntimeError):
     """The denial monitoring run cannot start (exit code 2)."""
+
+
+class DenialSchemaError(DenialSetupError):
+    """The month's data lacks a model feature (decision 139): a ``schema_error`` decision is written, exit code 2.
+
+    ``missing``: feature or source columns absent from the month's data; ``empty``: features present but null on
+    every swipe of the month (a column dropped from this month's feed only)."""
+
+    def __init__(self, period: str, missing=(), empty=(), unfeaturised: int = 0):
+        self.period, self.missing, self.empty = period, sorted(missing), sorted(empty)
+        parts = []
+        if self.missing:
+            parts.append(f"column(s) missing: {', '.join(self.missing)}")
+        if self.empty:
+            parts.append(f"feature(s) empty on every swipe of the month: {', '.join(self.empty)}")
+        if unfeaturised:
+            parts.append(f"none of the month's {unfeaturised} swipes could be featurised (a required source column "
+                         "is empty)")
+        self.reason = (f"Schema error in the {period} feed: {'; '.join(parts)}. The denial model cannot be scored on "
+                       "this month, so no drift or performance decision was taken and retrain is false. Fix the "
+                       "feed or the feature contract (modeling.dataset.FEATURE_COLUMNS) and re-run.")
+        super().__init__(self.reason)
+        self.decision: dict | None = None
+
+
+def _missing_columns(err: KeyError) -> list[str]:
+    """Column names in a pandas KeyError ("['a', 'b'] not in index" or 'a')."""
+    names = re.findall(r"'([^']+)'", str(err))
+    return names or [str(err.args[0]) if err.args else "unknown"]
 
 
 def denial_settings(params: dict) -> dict:
@@ -119,7 +150,13 @@ def month_frame(stream_dir, period: str, *, performance_months: int, scenario: d
     tables = load_feed(stream_dir, period)
     swipes = tables["swipes"]
     swipes["status"] = swipes["status"].fillna("Approved")    # unlabelled: kept as rows, never counted as denials
-    frame = build_training_frame(tables).drop(columns=[LABEL_COLUMN])
+    try:
+        frame = build_training_frame(tables).drop(columns=[LABEL_COLUMN])
+    except KeyError as err:                     # a source column of a feature is not in the month's feed
+        raise DenialSchemaError(period, missing=_missing_columns(err)) from err
+    absent = [c for c in FEATURE_COLUMNS if c not in frame.columns]
+    if absent:
+        raise DenialSchemaError(period, missing=absent)
     start, _ = month_bounds(first)
     _, end = month_bounds(period)
     frame = frame[(frame["service_date"] >= start) & (frame["service_date"] <= end)].copy()
@@ -132,6 +169,11 @@ def month_frame(stream_dir, period: str, *, performance_months: int, scenario: d
     frame[LABEL_COLUMN] = frame["swipe_id"].map(labels[LABEL_COLUMN]).astype(float)
     month_start, _ = month_bounds(period)
     frame["in_month"] = frame["service_date"] >= month_start
+    month_rows = frame[frame["in_month"]]
+    empty = [c for c in FEATURE_COLUMNS if len(month_rows) and month_rows[c].isna().all()]
+    raw_month = int((swipes["service_date"] >= month_start).sum() if "service_date" in swipes else 0)
+    if empty or (raw_month and month_rows.empty):
+        raise DenialSchemaError(period, empty=empty, unfeaturised=0 if empty else raw_month)
 
     if scenario.get("flip_category"):
         frame = flip_concept(frame, scenario["flip_category"], period_seed(seed, period, "concept_drift"))
@@ -276,8 +318,12 @@ def run_denial_monitoring(params: dict, period: str, scenario: str | None = None
     from nsh_pipeline.modeling.artifacts import load_model
     from nsh_pipeline.modeling.dataset import load_split
     model, metadata = load_model(model_dir)
-    frame = month_frame(stream_dir, period, performance_months=int(settings["performance_months"]),
-                        scenario=scenario_cfg, seed=seed)
+    try:
+        frame = month_frame(stream_dir, period, performance_months=int(settings["performance_months"]),
+                            scenario=scenario_cfg, seed=seed)
+    except DenialSchemaError as err:
+        err.decision = write_schema_error(err, params, metadata, model_version_override, scenario, out_dir)
+        raise
     reference = load_split("train", training_dir)
     current = frame[frame["in_month"]]
     drift = feature_drift(reference, current, settings)
@@ -310,6 +356,20 @@ def run_denial_monitoring(params: dict, period: str, scenario: str | None = None
                 decision["retrain"])
     for reason in decision["reasons"]:
         logger.info("  - %s", reason)
+    return decision
+
+
+def write_schema_error(err: DenialSchemaError, params: dict, metadata: dict, model_version_override: str | None,
+                       scenario: str, out_dir: Path) -> dict:
+    """decision.json for a month the model cannot be scored on: status schema_error, retrain false, the reason."""
+    decision = empty_denial_decision(err.period, model_version(params, metadata, model_version_override), scenario,
+                                     status="schema_error")
+    decision.update(decision_type="schema_error", retrain=False, reasons=[err.reason],
+                    schema_error={"missing_columns": err.missing, "empty_columns": err.empty,
+                                  "expected_features": list(FEATURE_COLUMNS)})
+    path = out_dir / err.period / "decision.json"
+    write_json(decision, path)
+    logger.error("Wrote %s: %s", path, err.reason)
     return decision
 
 
