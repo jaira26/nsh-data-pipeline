@@ -137,18 +137,36 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--baseline", default=None, help="eval.json from main, for the max-drop check")
     parser.add_argument("--questions", default=None, help="default: params evals.questions")
     parser.add_argument("--warehouse", default=None, help="default: params warehouse.path")
+    parser.add_argument("--log-mlflow", action="store_true", help="log eval.json to MLflow for the sensitivity report")
+    parser.add_argument("--tag", action="append", default=[], metavar="KEY=VALUE",
+                        help="MLflow tag with --log-mlflow, e.g. temperature=0.2 (repeatable)")
     return parser
+
+
+def parse_tags(items: list[str]) -> dict[str, str]:
+    tags = {}
+    for item in items:
+        key, sep, value = item.partition("=")
+        if not sep or not key.strip():
+            raise EvalSetupError(f"--tag {item!r}: expected KEY=VALUE")
+        tags[key.strip()] = value.strip()
+    return tags
 
 
 def main(argv=None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     args = build_parser().parse_args(argv)
     try:
-        report = run_eval(load_params(args.params), args.split, args.model, args.out_dir, args.baseline,
+        tags = parse_tags(args.tag)
+        params = load_params(args.params)
+        report = run_eval(params, args.split, args.model, args.out_dir, args.baseline,
                           questions_path=args.questions, warehouse_path=args.warehouse)
     except (EvalSetupError, ModelUnavailable, BaselineError) as err:
         logger.error("%s", err)
         return 2
+    if args.log_mlflow:
+        from nsh_pipeline.evals.sensitivity import log_eval_run
+        logger.info("Logged MLflow run %s", log_eval_run(report, tags, params))
     return 0 if report["gate"]["passed"] else 1
 
 

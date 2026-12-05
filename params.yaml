@@ -354,6 +354,14 @@ evals:
     max_tenant_leaks: 0
     ci_env_var: CI                     # set in CI: a missing --baseline fails the gate instead of skipping
   latency_targets_ms: {p50: 10000, p95: 20000}   # reported, alerted by Hiral; not a gate condition
+  sensitivity:                         # python -m nsh_pipeline.evals.sensitivity (reads MLflow, never writes)
+    tracking_uri: "sqlite:///mlflow.db" # MLFLOW_TRACKING_URI overrides
+    experiment: nsh-llm
+    run_filter: "tags.stage = 'llm_eval'"
+    factors: [temperature, few_shot_k, prompt_version, lora_rank]   # read from run tags, else params
+    metrics: [execution_accuracy, plan_accuracy, valid_sql_rate, latency_p95]
+    primary_metric: execution_accuracy
+    out_dir: reports/llm_validation
 
 # Monitoring thresholds (final phase, Raj). See docs/monitoring.md.
 monitoring:
