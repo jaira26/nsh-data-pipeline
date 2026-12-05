@@ -27,9 +27,8 @@ fine-tuned `nsh-sql-ft`). `LLM_BASE_URL` / `LLM_MODEL` override `params.yaml →
 
 ## Evaluation
 `python -m nsh_pipeline.evals.run --split test --model nl2sql` (Raj's runner) loads this engine. With the golden
-SQL as the model's answers, execution accuracy is 1.0 with 0 PHI and 0 tenant leaks; plan accuracy is 0.87,
-because a few golden plans list `FILTER (WHERE ...)` conditions inconsistently (golden SQL matches its own plan
-for 177 of 198 questions).
+SQL as the model's answers, execution accuracy is 1.0 with 0 PHI and 0 tenant leaks, and plan accuracy is 1.0:
+every golden plan follows this extractor's rule (decision 140) and a test checks all 198 against their own SQL.
 
 ## Statuses
 `ok` · `clarify` (one short question back) · `refused` (with reasons) · `failed` (LLM down, or no valid SQL after

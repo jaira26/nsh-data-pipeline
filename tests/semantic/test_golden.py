@@ -136,3 +136,13 @@ def test_template_ids_name_real_templates(layer, warehouse_path):
         tid = q.get("template_id")
         if tid and not tid.startswith("in_month|"):  # in_month ids depend on the months in the data
             assert tid in known, (q["id"], tid)
+
+
+def test_every_golden_plan_matches_its_own_sql(layer):
+    """Golden SQL must score 1.0 plan accuracy: the plan is what the engine's extractor reads from the SQL."""
+    from nsh_pipeline.evals.plan import plan_differences
+    from nsh_pipeline.nl2sql.plan import extract_plan
+
+    wrong = {q["id"]: plan_differences(extract_plan(q["golden_sql"], layer), q["golden_plan"])
+             for q in load_source("evals/golden_source.yaml")}
+    assert not {qid: keys for qid, keys in wrong.items() if keys}
