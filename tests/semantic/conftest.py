@@ -60,15 +60,17 @@ def write_fake_scores(processed_dir, out_dir, threshold=SCORE_THRESHOLD, version
 
 
 @pytest.fixture(scope="session")
-def scoring_path(processed_sample_dir, tmp_path_factory):
-    return write_fake_scores(processed_sample_dir, tmp_path_factory.mktemp("scoring"))
+def warehouse_path(processed_sample_dir, tmp_path_factory):
+    """Sample warehouse with fake denial scores (self-contained: other test packages import this fixture alone)."""
+    root = tmp_path_factory.mktemp("warehouse")
+    scores = write_fake_scores(processed_sample_dir, root / "scoring")
+    build_warehouse(processed_sample_dir, root / "arp.duckdb", reference_date=REFERENCE_DATE, scoring_path=scores)
+    return root / "arp.duckdb"
 
 
 @pytest.fixture(scope="session")
-def warehouse_path(processed_sample_dir, scoring_path, tmp_path_factory):
-    path = tmp_path_factory.mktemp("warehouse") / "arp.duckdb"
-    build_warehouse(processed_sample_dir, path, reference_date=REFERENCE_DATE, scoring_path=scoring_path)
-    return path
+def scoring_path(warehouse_path):
+    return warehouse_path.parent / "scoring" / "swipe_risk.parquet"
 
 
 @pytest.fixture(scope="session")
