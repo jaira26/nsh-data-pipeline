@@ -8,8 +8,11 @@ Checks (task assigner 1.4; details in monitoring/llm_checks.py):
     accuracy        the model on the golden split (monitoring.llm.eval_split) through the scenario connection, vs
                     the same model on the unchanged warehouse (or --baseline eval.json): retrain when execution or
                     plan accuracy falls more than max_accuracy_drop_points / max_plan_drop_points
-    data_drift      scipy tests per monitored column, month vs the reference months; retrain when share_drifted >
-                    max_share_drifted. The Evidently HTML report sits next to decision.json (first monitored view);
+    data_drift      scipy tests per monitored column, the month vs the production model's training window
+                    (model card, else monitoring.reference_through; decision 131): retrain when share_drifted >
+                    max_share_drifted. data_drift.rolling repeats the tests against the reference_months before the
+                    month, reported only. The Evidently HTML report (training window vs month, first monitored view)
+                    sits next to decision.json;
                     if Evidently fails, data_drift.evidently_report is "unavailable" with the reason
     schema_drift    governed views vs the semantic layer; any difference retrains when schema_drift_retrains
     question_drift  the month's question log (--questions-log, else a seeded sample of the golden questions) vs
@@ -27,6 +30,7 @@ from pathlib import Path
 from nsh_pipeline.config import load_params
 from nsh_pipeline.monitoring import llm_checks
 from nsh_pipeline.monitoring.evidently_report import drift_report
+from nsh_pipeline.monitoring.reference import TrainingWindowError, clip_to_period, llm_reference_window
 from nsh_pipeline.monitoring.scenarios import (
     DATA_SHIFT_VIEW,
     month_questions,
@@ -105,12 +109,18 @@ def accuracy_check(params, model_name, layer, con, baseline_con, golden, baselin
     return block, {"model_digest": current.get("model_digest"), "prompt_version": current.get("prompt_version")}
 
 
-def data_drift_check(params, con, layer, period, scenario: dict, out_dir: Path) -> dict:
+def data_drift_check(params, con, layer, period, scenario: dict, out_dir: Path, window: dict) -> dict:
+    """Primary: the month vs the training window (drives the decision). Secondary: the month vs the
+    reference_months before it (``rolling``, reported only)."""
     llm = params["monitoring"]["llm"]
     spec = llm["data_drift"]
     seed = int(params["monitoring"].get("seed", 42))
+    p_value, min_rows = float(spec["p_value"]), int(spec["min_rows"])
+    window = clip_to_period(window, period)
     observed = llm_checks.observed_schema(con)
-    tests, notes, rows, first = {}, [], {}, None
+    tests, rolling_tests, notes, rows, first = {}, {}, [], {}, None
+    if window["clipped"]:
+        notes.append(f"{period} overlaps the training window; the reference ends {window['end']}")
     for view, columns in spec["columns"].items():
         numeric, categorical = list(columns.get("numeric") or []), list(columns.get("categorical") or [])
         present = {c for c, _ in observed.get(view, [])}
@@ -122,26 +132,33 @@ def data_drift_check(params, con, layer, period, scenario: dict, out_dir: Path) 
         if view not in observed or time_column not in present or not (numeric or categorical):
             notes.append(f"{view}: cannot be read for data drift")
             continue
-        reference, current, periods = llm_checks.month_frames(con, view, time_column, numeric + categorical, period,
-                                                              int(llm["reference_months"]))
+        wanted = numeric + categorical
+        training = llm_checks.window_frame(con, view, time_column, wanted, window["start"], window["end"])
+        recent, current, periods = llm_checks.month_frames(con, view, time_column, wanted, period,
+                                                           int(llm["reference_months"]))
         if view == DATA_SHIFT_VIEW and ("amount_multiplier" in scenario or "category_shift" in scenario):
             current = shift_frame(current, scenario, period_seed(seed, period, "data_shift"))
-        rows[view] = {"reference": len(reference), "current": len(current), "reference_periods": periods}
-        if min(len(reference), len(current)) < int(spec["min_rows"]):
-            notes.append(f"{view}: too few rows to judge ({len(reference)} reference, {len(current)} current; "
-                         f"min_rows {spec['min_rows']})")
+        rows[view] = {"training": len(training), "rolling": len(recent), "current": len(current),
+                      "rolling_periods": periods}
+        if min(len(recent), len(current)) >= min_rows:
+            rolling_tests.update(llm_checks.column_tests(recent, current, numeric, categorical, p_value,
+                                                         prefix=f"{view}."))
+        if min(len(training), len(current)) < min_rows:
+            notes.append(f"{view}: too few rows to judge ({len(training)} training, {len(current)} current; "
+                         f"min_rows {min_rows})")
             continue
-        tests.update(llm_checks.column_tests(reference, current, numeric, categorical, float(spec["p_value"]),
-                                             prefix=f"{view}."))
+        tests.update(llm_checks.column_tests(training, current, numeric, categorical, p_value, prefix=f"{view}."))
         if first is None:
-            first = (reference, current, numeric, categorical)
+            first = (training, current, numeric, categorical)
     block = llm_checks.summarize_drift(tests, float(spec["max_share_drifted"]))
-    block.update(tests=tests, rows=rows, notes=notes)
+    rolling = llm_checks.summarize_drift(rolling_tests, float(spec["max_share_drifted"]))
+    block.update(reference=window, tests=tests, rows=rows, notes=notes,
+                 rolling={**rolling, "reference_months": int(llm["reference_months"]), "tests": rolling_tests})
     if first is None:
         block.update(evidently_report="unavailable", evidently_reason="no monitored view had enough rows")
     else:
-        reference, current, numeric, categorical = first
-        block.update(drift_report(reference, current, numeric=numeric, categorical=categorical,
+        training, current, numeric, categorical = first
+        block.update(drift_report(training, current, numeric=numeric, categorical=categorical,
                                   path=out_dir / period / "evidently_data_drift.html"))
     return block
 
@@ -156,7 +173,8 @@ def decide(params: dict, accuracy: dict, data_drift: dict, schema: dict, questio
         reasons.append(f"Plan accuracy fell {accuracy['plan_drop_points']:g} points ({accuracy['plan_baseline']:.1%} "
                        f"-> {accuracy['plan_current']:.1%}), above the {llm['max_plan_drop_points']:g}-point limit.")
     if data_drift["drifted"]:
-        reasons.append(f"Data drift: {len(data_drift['drifted_columns'])} of {data_drift['n_columns']} monitored "
+        reasons.append(f"Data drift vs the training data (through {data_drift['reference']['end']}): "
+                       f"{len(data_drift['drifted_columns'])} of {data_drift['n_columns']} monitored "
                        f"columns drifted ({', '.join(data_drift['drifted_columns'])}), share "
                        f"{data_drift['share_drifted']:.0%} > {llm['data_drift']['max_share_drifted']:.0%}.")
     if schema["drifted"] and llm["schema_drift_retrains"]:
@@ -179,7 +197,8 @@ def decide(params: dict, accuracy: dict, data_drift: dict, schema: dict, questio
 
 # ---- run ------------------------------------------------------------------------------------------------------------
 def run_monitoring(params: dict, period: str, scenario: str | None = None, out_dir=None, model: str | None = None, *,
-                   warehouse_path=None, questions_path=None, baseline=None, questions_log=None, layer=None) -> dict:
+                   warehouse_path=None, questions_path=None, baseline=None, questions_log=None, layer=None,
+                   model_card=None) -> dict:
     """Run every check for ``period`` under ``scenario``, write decision.json and return it."""
     settings = monitoring_settings(params)
     llm = settings["llm"]
@@ -188,6 +207,7 @@ def run_monitoring(params: dict, period: str, scenario: str | None = None, out_d
         raise ValueError(f"unknown scenario {scenario!r}; expected one of {scenario_names(params)}")
     check_period(period)
     scenario_cfg = scenario_settings(params, scenario)
+    window = llm_reference_window(params, model_card)
     model_name = model or params["evals"]["model"]
     out_dir = Path(out_dir or settings["out_dir"])
     if layer is None:
@@ -211,7 +231,7 @@ def run_monitoring(params: dict, period: str, scenario: str | None = None, out_d
             from nsh_pipeline.semantic.warehouse import connect
             baseline_con = connect(warehouse_path)
         accuracy, facts = accuracy_check(params, model_name, layer, con, baseline_con, golden, baseline)
-        data_drift = data_drift_check(params, con, layer, period, scenario_cfg, out_dir)
+        data_drift = data_drift_check(params, con, layer, period, scenario_cfg, out_dir, window)
         schema = llm_checks.schema_drift(con, layer)
     finally:
         con.close()
@@ -251,7 +271,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--warehouse", default=None, help="default: params warehouse.path")
     parser.add_argument("--questions", default=None, help="golden questions; default: params evals.questions")
     parser.add_argument("--baseline", default=None, help="eval.json to compare accuracy against")
-    parser.add_argument("--questions-log", default=None, help="the month's asked questions (jsonl with 'question')")
+    parser.add_argument("--questions-log", default=None, help="the month's asked questions (jsonl with 'question'); "
+                        "in production the API audit log, the golden sample is for offline runs only")
+    parser.add_argument("--model-card", default=None, help="production model card with train_window / "
+                        "trained_through (default: params monitoring.llm.model_card if it exists)")
     return parser
 
 
@@ -264,8 +287,8 @@ def main(argv=None) -> int:
     try:
         run_monitoring(load_params(args.params), args.period, args.scenario, args.out_dir, args.model,
                        warehouse_path=args.warehouse, questions_path=args.questions, baseline=args.baseline,
-                       questions_log=args.questions_log)
-    except (MonitoringSetupError, ModelUnavailable, BaselineError, ValueError) as err:
+                       questions_log=args.questions_log, model_card=args.model_card)
+    except (MonitoringSetupError, ModelUnavailable, BaselineError, TrainingWindowError, ValueError) as err:
         logger.error("%s", err)
         return 2
     return 0

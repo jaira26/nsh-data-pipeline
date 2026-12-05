@@ -362,9 +362,12 @@ evals:
 monitoring:
   out_dir: reports/monitoring          # LLM decision: reports/monitoring/<period>/decision.json
   seed: 42
+  reference_through: "2025-02"        # training window end when the model card has none (phase-2 train split ends
+  reference_start: null                # 2025-02-28; training_data.validation_start); start null = from the first month
   llm:
     eval_split: validation             # golden split the model is re-scored on each month
-    reference_months: 3                # data drift: the month vs the 3 months before it
+    model_card: models/llm/model_card.json   # production LLM card; its train_window / trained_through wins if present
+    reference_months: 3                # secondary (reported only): the month vs the 3 months before it
     max_accuracy_drop_points: 5        # execution accuracy on the month's golden questions vs baseline
     max_plan_drop_points: 5
     data_drift:

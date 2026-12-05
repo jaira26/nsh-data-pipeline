@@ -1,8 +1,9 @@
 """The four LLM monitoring checks behind reports/monitoring/<period>/decision.json.
 
 data_drift      the month's rows of each monitored view (params monitoring.llm.data_drift.columns) against the
+                training window (monitoring/reference.py, decision 131) and, as a secondary signal, against the
                 reference_months before it: KS for numeric columns, chi-square for categorical ones; a column
-                drifted when p < p_value; retrain when share_drifted > max_share_drifted (decision 126)
+                drifted when p < p_value; retrain when share_drifted > max_share_drifted vs the training window
 schema_drift    the connection's governed views (DESCRIBE) against the semantic layer: missing / added columns,
                 type changes, missing views (decision 127)
 question_drift  the month's questions classified to a domain by matching the semantic layer's vocabulary (view and
@@ -30,20 +31,24 @@ STOPWORDS = {
 
 
 # ---- data drift -----------------------------------------------------------------------------------------------------
+def window_frame(con, view: str, time_column: str, columns: list[str], start, end) -> pd.DataFrame:
+    """``columns`` of ``view`` for rows whose time column is in [start, end] (start None = from the beginning)."""
+    select = ", ".join(f'"{c}"' for c in columns)
+    where = f"CAST(\"{time_column}\" AS DATE) <= DATE '{end}'"
+    if start is not None:
+        where += f" AND CAST(\"{time_column}\" AS DATE) >= DATE '{start}'"
+    return con.execute(f'SELECT {select} FROM "{view}" WHERE {where}').df()
+
+
 def month_frames(con, view: str, time_column: str, columns: list[str], period: str,
                  reference_months: int) -> tuple[pd.DataFrame, pd.DataFrame, list[str]]:
-    """(reference rows, current rows, reference periods) for ``columns`` of ``view``."""
+    """(rolling reference rows, current rows, reference periods): the month vs the ``reference_months`` before it."""
     current = pd.Period(period, freq="M")
     first = current - int(reference_months)
-    select = ", ".join(f'"{c}"' for c in columns)
-    frame = con.execute(
-        f'SELECT {select}, strftime(CAST("{time_column}" AS DATE), \'%Y-%m\') AS _period FROM "{view}" '
-        f'WHERE CAST("{time_column}" AS DATE) >= DATE \'{first.start_time.date()}\' '
-        f'AND CAST("{time_column}" AS DATE) <= DATE \'{current.end_time.date()}\'').df()
-    is_current = frame["_period"] == str(current)
-    reference = frame.loc[~is_current].drop(columns="_period").reset_index(drop=True)
-    return reference, frame.loc[is_current].drop(columns="_period").reset_index(drop=True), [
-        str(first + i) for i in range(int(reference_months))]
+    reference = window_frame(con, view, time_column, columns, first.start_time.date(),
+                             (current - 1).end_time.date())
+    month = window_frame(con, view, time_column, columns, current.start_time.date(), current.end_time.date())
+    return reference, month, [str(first + i) for i in range(int(reference_months))]
 
 
 def column_tests(reference: pd.DataFrame, current: pd.DataFrame, numeric: list[str], categorical: list[str],

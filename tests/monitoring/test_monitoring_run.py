@@ -42,6 +42,8 @@ def test_baseline_does_not_retrain(decisions):
     assert not decision["data_drift"]["drifted"] and decision["data_drift"]["n_columns"] == 5
     assert not decision["schema_drift"]["drifted"] and not decision["question_drift"]["drifted"]
     assert decision["data_drift"]["evidently_report"].endswith("2025-05/evidently_data_drift.html")
+    assert decision["data_drift"]["reference"]["end"] == "2025-02-28"            # params fallback (no model card)
+    assert decision["data_drift"]["rolling"]["n_columns"] == 5 and not decision["data_drift"]["rolling"]["drifted"]
 
 
 @pytest.mark.parametrize("period", ["2024-12", "2025-02", "2025-04"])
@@ -96,7 +98,8 @@ def test_evidently_failure_leaves_the_decision_to_scipy(monitor, monkeypatch):
 def test_a_month_without_data_is_not_judged(monitor):
     decision = monitor("baseline", period="2023-01")
     drift = decision["data_drift"]
-    assert drift["share_drifted"] is None and not drift["drifted"] and "too few rows" in drift["notes"][0]
+    assert drift["share_drifted"] is None and not drift["drifted"]
+    assert any("too few rows" in note for note in drift["notes"])
     assert drift["evidently_report"] == "unavailable" and decision["retrain"] is False
 
 

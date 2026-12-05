@@ -24,6 +24,12 @@
       "swipes_view.amount_usd"
     ],
     "n_columns": 4,
+    "reference": {
+      "start": null,
+      "end": "2025-02-28",
+      "source": "params.yaml monitoring.reference_through",
+      "clipped": false
+    },
     "tests": {
       "swipes_view.amount_usd": {
         "test": "ks",
@@ -52,9 +58,10 @@
     },
     "rows": {
       "swipes_view": {
-        "reference": 2610,
+        "training": 7830,
+        "rolling": 2610,
         "current": 905,
-        "reference_periods": [
+        "rolling_periods": [
           "2025-02",
           "2025-03",
           "2025-04"
@@ -64,6 +71,14 @@
     "notes": [
       "swipes_view: service_category not in the warehouse (see schema_drift); not tested"
     ],
+    "rolling": {
+      "share_drifted": 0.0,
+      "drifted_columns": [],
+      "n_columns": 4,
+      "drifted": false,
+      "reference_months": 3,
+      "tests": {}
+    },
     "evidently_report": "reports/monitoring/scenarios/schema_change/2025-05/evidently_data_drift.html"
   },
   "schema_drift": {
