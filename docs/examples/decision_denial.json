@@ -66,7 +66,8 @@
   },
   "retrain": true,
   "reasons": [
-    "PR-AUC 0.14 is below the minimum 0.20 (production model: 0.24 on its test split)."
+    "PR-AUC fell 0.10 (from 0.24 on the production model's test split to 0.14), more than 0.05.",
+    "Severe drift from the training split: amount_usd (PSI 0.41) at or above PSI 0.25."
   ],
   "notes": []
 }

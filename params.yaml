@@ -388,12 +388,14 @@ monitoring:
     ks_min_statistic: 0.10             # (large months make tiny KS differences "significant")
     chi2_p_value: 0.01                 # categorical feature drifted when chi-square p < 0.01 ...
     js_threshold: 0.10                 # ... and Jensen-Shannon distance > 0.10
-    max_share_drifted: 0.25            # retrain when more than this share of the counted features drifted
+    psi_warn: 0.10                     # PSI in [0.10, 0.25): a warning in reasons, no retrain
+    psi_severe: 0.25                   # any counted numeric feature with PSI >= 0.25 -> retrain
+    share_threshold: 0.25              # share of counted features drifted >= 0.25 -> retrain
     min_labels: 500                    # fewer labels available at as-of -> drift-only decision
     performance_months: 2              # performance on swipes of this month and the one before, labels arrived by as_of
     calendar_features: [service_month] # reported, not counted as drift (constant inside one month)
-    min_pr_auc: 0.20                   # = model_validation.min_pr_auc
-    max_pr_auc_drop: 0.05              # vs the production model's test PR-AUC
+    max_pr_auc_drop: 0.05              # main trigger: PR-AUC more than 0.05 below the production model's test PR-AUC
+    min_pr_auc: 0.10                   # safety minimum only (0.20 sat inside normal month-to-month noise)
 
 # Drift scenarios on top of the monthly feed (final phase, Raj). Applied in memory to a month of
 # data/stream/<YYYY-MM>/; the feed itself (data_feed) is never changed. Expected decisions in docs/monitoring.md.

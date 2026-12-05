@@ -15,13 +15,16 @@ Data drift (decision 132): the month's swipes, featurised as known at the month'
 TRAIN split. Numeric features: PSI on train-quantile bins (> psi_threshold) or KS (p < ks_p_value with a statistic
 above ks_min_statistic). Categorical features: chi-square p < chi2_p_value and Jensen-Shannon distance >
 js_threshold. Calendar features (service_month) are reported but not counted: inside one month they are constant,
-so they always differ from the training spread. Retrain when share_drifted > max_share_drifted.
+so they always differ from the training spread. Retrain when any counted numeric feature has PSI >= psi_severe or
+share_drifted >= share_threshold; PSI in [psi_warn, psi_severe) is a "Warning: " reason that does not retrain
+(decision 135).
 
 Performance (decision 133): labels arrive label_delay_days after the swipe, so a month's own swipes are not labelled
 by its last day. Performance is measured on the swipes of the last performance_months months (this one included)
 whose label_available_date <= as_of. Fewer than min_labels such labels -> a drift-only decision (metrics null).
-Otherwise PR-AUC, recall, precision and F1 at the production threshold; retrain when PR-AUC < min_pr_auc or more
-than max_pr_auc_drop below the production model's PR-AUC on its own test split.
+Otherwise PR-AUC, recall, precision and F1 at the production threshold; retrain when PR-AUC falls more than
+max_pr_auc_drop below the production model's PR-AUC on its own test split (the main trigger), or below the safety
+minimum min_pr_auc (decision 136).
 
 Scenarios (params.yaml -> stream.scenarios): data_shift (features), late_labels (share of labels delayed by
 extra_delay_days), concept_drift (flip_category's denials become rare and the largest other category's common).
@@ -211,22 +214,43 @@ def model_version(params: dict, metadata: dict, explicit: str | None) -> str | N
 
 
 # ---- decision -------------------------------------------------------------------------------------------------------
-def decide(settings: dict, drift: dict, perf: dict) -> list[str]:
-    reasons = []
+WARNING_PREFIX = "Warning: "
+
+
+def decide(settings: dict, drift: dict, perf: dict) -> tuple[list[str], bool]:
+    """(reasons, retrain). Reasons starting with "Warning: " are shown but never trigger a retrain (decision 135).
+
+    Performance: a PR-AUC drop of more than max_pr_auc_drop below the production model's own test PR-AUC; an
+    absolute floor min_pr_auc is a safety minimum only. Data drift: any counted numeric feature with PSI >=
+    psi_severe, or share_drifted >= share_threshold; PSI in [psi_warn, psi_severe) is a warning.
+    """
+    triggers, warnings = [], []
     if perf["pr_auc"] is not None:
-        if perf["pr_auc"] < float(settings["min_pr_auc"]):
-            reasons.append(f"PR-AUC {perf['pr_auc']:.2f} is below the minimum {float(settings['min_pr_auc']):.2f} "
-                           f"(production model: {perf['baseline_pr_auc']:.2f} on its test split).")
-        elif (perf["baseline_pr_auc"] is not None
-              and perf["baseline_pr_auc"] - perf["pr_auc"] > float(settings["max_pr_auc_drop"])):
-            reasons.append(f"PR-AUC fell {perf['baseline_pr_auc'] - perf['pr_auc']:.2f} (from "
-                           f"{perf['baseline_pr_auc']:.2f} on the test split to {perf['pr_auc']:.2f}), more than "
-                           f"{float(settings['max_pr_auc_drop']):.2f}.")
-    if drift["share_drifted"] > float(settings["max_share_drifted"]):
+        baseline, current = perf["baseline_pr_auc"], perf["pr_auc"]
+        if baseline is not None and baseline - current > float(settings["max_pr_auc_drop"]):
+            triggers.append(f"PR-AUC fell {baseline - current:.2f} (from {baseline:.2f} on the production model's "
+                            f"test split to {current:.2f}), more than {float(settings['max_pr_auc_drop']):.2f}.")
+        elif current < float(settings["min_pr_auc"]):
+            triggers.append(f"PR-AUC {current:.2f} is below the safety minimum {float(settings['min_pr_auc']):.2f} "
+                            f"(production model: {baseline:.2f} on its test split).")
+    calendar = set(drift.get("not_counted") or [])
+    psi = {f: v for f, v in (drift.get("psi") or {}).items() if v is not None and f not in calendar}
+    severe = sorted(f for f, v in psi.items() if v >= float(settings["psi_severe"]))
+    warn = sorted(f for f, v in psi.items() if float(settings["psi_warn"]) <= v < float(settings["psi_severe"]))
+    if severe:
+        listed = ", ".join(f"{f} (PSI {psi[f]:.2f})" for f in severe)
+        triggers.append(f"Severe drift from the training split: {listed} at or above PSI "
+                        f"{float(settings['psi_severe']):.2f}.")
+    if drift["share_drifted"] >= float(settings["share_threshold"]) and drift["drifted_features"]:
         listed = ", ".join(f"{f} ({drift['why'][f]})" for f in drift["drifted_features"])
-        reasons.append(f"{len(drift['drifted_features'])} of {drift['n_features']} features drifted from the "
-                       f"training split: {listed}.")
-    return reasons
+        triggers.append(f"{len(drift['drifted_features'])} of {drift['n_features']} features drifted from the "
+                        f"training split (share {drift['share_drifted']:.0%} >= "
+                        f"{float(settings['share_threshold']):.0%}): {listed}.")
+    if warn:
+        listed = ", ".join(f"{f} (PSI {psi[f]:.2f})" for f in warn)
+        warnings.append(f"{WARNING_PREFIX}moderate drift from the training split: {listed}, between PSI "
+                        f"{float(settings['psi_warn']):.2f} and {float(settings['psi_severe']):.2f}; no retrain.")
+    return triggers + warnings, bool(triggers)
 
 
 def run_denial_monitoring(params: dict, period: str, scenario: str | None = None, out_dir=None,
@@ -276,8 +300,7 @@ def run_denial_monitoring(params: dict, period: str, scenario: str | None = None
                                      status="ok")
     full = perf["pr_auc"] is not None
     decision.update(decision_type="full" if full else "drift_only", data_drift=drift, performance=perf)
-    decision["reasons"] = decide(settings, drift, perf)
-    decision["retrain"] = bool(decision["reasons"])
+    decision["reasons"], decision["retrain"] = decide(settings, drift, perf)
     decision["notes"] = [] if full else [
         f"{perf['labels_available']} labels available by {perf['as_of']} (min_labels {settings['min_labels']}): "
         "drift-only decision, performance not judged."]

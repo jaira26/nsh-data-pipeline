@@ -1,8 +1,8 @@
 """monitoring.denial on generated feed months, the latest-window training split and the stub production model.
 
 The stub model reaches PR-AUC ~0.17 on its test split (positive rate ~0.08): the generated data carries little
-signal. The production floor (min_pr_auc 0.20) and drop (0.05) are absolute numbers for the real model, so these
-tests scale the two performance thresholds to the fixture model (0.10 and 0.03); every other setting is params.yaml.
+signal. The main performance trigger, a PR-AUC drop of more than 0.05 below the model's own test PR-AUC, is sized
+for the real model, so these tests scale it to the fixture model (0.03); every other setting is params.yaml.
 """
 import copy
 import json
@@ -22,7 +22,7 @@ PR36_KEYS = {"period", "model_version", "retrain", "reasons"}
 @pytest.fixture(scope="module")
 def fixture_params(repo_params):
     params = copy.deepcopy(repo_params)
-    params["monitoring"]["denial"].update(min_pr_auc=0.10, max_pr_auc_drop=0.03)
+    params["monitoring"]["denial"].update(max_pr_auc_drop=0.03)
     return params
 
 
@@ -44,7 +44,8 @@ def test_decisions_keep_the_contract_and_the_pr36_keys(decisions):
         assert set(DENIAL_DRIFT_FIELDS) <= set(decision["data_drift"])
         assert set(DENIAL_PERFORMANCE_FIELDS) <= set(decision["performance"])
         assert type(decision["performance"]["labels_available"]) is int
-        assert decision["retrain"] == bool(decision["reasons"]) and decision["scenario"] == name
+        triggers = [r for r in decision["reasons"] if not r.startswith(denial.WARNING_PREFIX)]
+        assert decision["retrain"] == bool(triggers) and decision["scenario"] == name
         assert decision["model_version"].startswith("logistic_regression@")
         assert "evidently_report" in decision["data_drift"]
 
@@ -63,7 +64,14 @@ def test_covariate_shift_flags_exactly_the_shifted_features(decisions):
     assert sorted(drift["drifted_features"]) == ["amount_usd", "service_category"]
     assert drift["psi"]["amount_usd"] > 0.2 and drift["categorical"]["service_category"]["js_distance"] > 0.1
     assert drift["share_drifted"] == round(2 / 11, 4)                    # service_month is not counted
-    assert decisions["data_shift"]["retrain"] is False                   # 2 of 11 is under max_share_drifted 0.25
+
+
+def test_covariate_shift_retrains_on_the_severe_feature(decisions):
+    decision = decisions["data_shift"]
+    assert decision["retrain"] and decision["data_drift"]["psi"]["amount_usd"] >= 0.25
+    assert decision["reasons"] == [r for r in decision["reasons"] if r.startswith("Severe drift")]
+    assert "amount_usd (PSI" in decision["reasons"][0]
+    assert decision["performance"]["pr_auc"] is not None                 # performance alone would not retrain
 
 
 def test_concept_drift_flags_a_performance_drop(decisions):
@@ -80,7 +88,7 @@ def test_missing_labels_give_a_drift_only_decision(decisions):
     assert decision["decision_type"] == "drift_only" and 0 < perf["labels_available"] < 500
     assert perf["labels_available"] < decisions["baseline"]["performance"]["labels_available"] * 0.6
     assert all(perf[k] is None for k in ("pr_auc", "recall", "precision", "f1"))
-    assert decision["retrain"] is False and "drift-only" in decision["notes"][0]
+    assert decision["retrain"] is False and decision["reasons"] == [] and "drift-only" in decision["notes"][0]
 
 
 def test_only_labels_available_by_as_of_are_counted(denial_data):
@@ -120,20 +128,59 @@ def test_model_version_from_the_registry_pointer_or_the_flag(fixture_params, den
     assert run(params, denial_data, tmp_path, model_version_override="v-flag")["model_version"] == "v-flag"
 
 
-def test_more_drifted_features_retrain(fixture_params):
-    drift = {"share_drifted": 4 / 11, "drifted_features": ["a", "b", "c", "d"], "n_features": 11,
-             "why": {k: "PSI 0.3" for k in "abcd"}}
-    perf = {"pr_auc": None, "baseline_pr_auc": 0.2}
-    reasons = denial.decide(fixture_params["monitoring"]["denial"], drift, perf)
-    assert reasons == ["4 of 11 features drifted from the training split: a (PSI 0.3), b (PSI 0.3), c (PSI 0.3), "
-                       "d (PSI 0.3)."]
+DRIFT_SETTINGS_KEYS = ("psi_warn", "psi_severe", "share_threshold", "min_pr_auc", "max_pr_auc_drop")
 
 
-def test_pr_auc_below_the_floor_retrains(repo_params):
-    perf = {"pr_auc": 0.15, "baseline_pr_auc": 0.18}
-    drift = {"share_drifted": 0.0}
-    reasons = denial.decide(repo_params["monitoring"]["denial"], drift, perf)
-    assert reasons and reasons[0].startswith("PR-AUC 0.15 is below the minimum 0.20")
+def drift_result(psi=None, drifted=(), share=0.0):
+    return {"psi": {"amount_usd": 0.0, "tenure_days": 0.0, "service_month": 9.0, **(psi or {})},
+            "not_counted": ["service_month"], "drifted_features": list(drifted), "share_drifted": share,
+            "n_features": 11, "why": {f: "JS 0.2" for f in drifted}}
+
+
+NO_PERF = {"pr_auc": None, "baseline_pr_auc": 0.2}
+
+
+def test_settings_carry_the_new_rule(repo_params):
+    settings = repo_params["monitoring"]["denial"]
+    assert all(k in settings for k in DRIFT_SETTINGS_KEYS)
+    assert (settings["psi_warn"], settings["psi_severe"], settings["share_threshold"]) == (0.10, 0.25, 0.25)
+    assert (settings["max_pr_auc_drop"], settings["min_pr_auc"]) == (0.05, 0.10)
+
+
+@pytest.mark.parametrize("value, retrain, warning", [(0.09, False, False), (0.10, False, True), (0.24, False, True),
+                                                     (0.25, True, False), (0.60, True, False)])
+def test_psi_warn_and_severe(repo_params, value, retrain, warning):
+    reasons, decided = denial.decide(repo_params["monitoring"]["denial"], drift_result({"tenure_days": value}),
+                                     NO_PERF)
+    assert decided is retrain
+    assert any(r.startswith(denial.WARNING_PREFIX) for r in reasons) is warning
+    if retrain:
+        assert reasons[0].startswith("Severe drift") and "tenure_days (PSI" in reasons[0]
+
+
+def test_calendar_features_never_trigger_psi_rules(repo_params):
+    reasons, decided = denial.decide(repo_params["monitoring"]["denial"], drift_result(), NO_PERF)
+    assert (reasons, decided) == ([], False)                     # service_month PSI 9.0 is not counted
+
+
+def test_share_threshold_is_inclusive(repo_params):
+    settings = repo_params["monitoring"]["denial"]
+    reasons, decided = denial.decide(settings, drift_result(drifted=["a", "b", "c"], share=0.25), NO_PERF)
+    assert decided and "share 25% >= 25%" in reasons[0]
+    assert denial.decide(settings, drift_result(drifted=["a", "b"], share=0.18), NO_PERF) == ([], False)
+
+
+def test_relative_drop_is_the_main_performance_trigger(repo_params):
+    settings = repo_params["monitoring"]["denial"]
+    reasons, decided = denial.decide(settings, drift_result(), {"pr_auc": 0.16, "baseline_pr_auc": 0.24})
+    assert decided and reasons[0].startswith("PR-AUC fell 0.08")
+    assert denial.decide(settings, drift_result(), {"pr_auc": 0.19, "baseline_pr_auc": 0.22}) == ([], False)
+
+
+def test_absolute_floor_is_a_safety_minimum(repo_params):
+    settings = repo_params["monitoring"]["denial"]
+    reasons, decided = denial.decide(settings, drift_result(), {"pr_auc": 0.09, "baseline_pr_auc": 0.12})
+    assert decided and reasons[0].startswith("PR-AUC 0.09 is below the safety minimum 0.10")
 
 
 def test_scenario_helpers():
