@@ -20,9 +20,11 @@ PR36_KEYS = {"period", "model_version", "retrain", "reasons"}
 
 
 @pytest.fixture(scope="module")
-def fixture_params(repo_params):
+def fixture_params(repo_params, tmp_path_factory):
     params = copy.deepcopy(repo_params)
     params["monitoring"]["denial"].update(max_pr_auc_drop=0.03)
+    # never read a real registry/production.json (it exists locally after `dvc repro`): use the stub model's version
+    params["registry"]["production_file"] = str(tmp_path_factory.mktemp("registry") / "production.json")
     return params
 
 
