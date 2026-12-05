@@ -55,6 +55,41 @@ def raj_guard_settings(params: dict) -> dict | None:
         return None
 
 
+def _step(name: str, status: str, ms: float, **detail) -> dict:
+    """One entry of Answer.steps: what the engine did, its outcome and how long it took."""
+    return {"step": name, "status": status, "ms": round(ms, 1),
+            "detail": {k: v for k, v in detail.items() if v not in (None, [], "")}}
+
+
+def _guarded_steps(guarded, ms: float) -> list[dict]:
+    """Raj's guard as two steps: validate (verdict, rules, rewrites) and execute (rows, result checks)."""
+    verdict = guarded.verdict
+    validate = _step("validate", "pass" if verdict.ok else "block", 0.0, source="nsh_pipeline.guard",
+                     rule_ids=list(verdict.rule_ids), reasons=list(verdict.reasons) if not verdict.ok else [])
+    if not verdict.ok:
+        return [validate]
+    status = {"ok": "done", "refused": "block", "clarify": "clarify"}.get(guarded.status, "failed")
+    execute = _step("execute", status, ms, rows=guarded.row_count, notes=guarded.notes,
+                    suppressed_rows=guarded.suppressed_rows or None, error=guarded.error,
+                    reasons=guarded.reasons if guarded.status != "ok" else [])
+    return [validate, execute]
+
+
+def definitions(plan: dict | None, question: str, layer: SemanticLayer) -> dict:
+    """What the answer used, in the semantic layer's own words: metrics, views (with lineage) and the glossary
+    terms the question matched, so the app can show definitions next to the numbers."""
+    plan = plan or {}
+    views = [v for v in plan.get("views") or [] if v in layer.view_map]
+    by_name = {m.name: m for v in views for m in layer.view(v).metrics}
+    metrics = [{"name": m.name, "label": m.label, "description": m.description.strip(), "unit": m.unit,
+                "view": m.view, "sql": m.sql} for m in (by_name[n] for n in plan.get("metrics") or [] if n in by_name)]
+    view_info = [{"name": v, "description": layer.view(v).description.strip(), "grain": layer.view(v).grain,
+                  "domain": layer.view(v).domain} for v in views]
+    terms = [{"term": t.term, "definition": t.definition.strip(), "maps_to": t.maps_to}
+             for t in schema_mod.matched_terms(question, layer)] if question else []
+    return {"metrics": metrics, "views": view_info, "terms": terms}
+
+
 def nl2sql_settings(params: dict) -> dict:
     settings = {**DEFAULTS, **(params.get("nl2sql") or {})}
     settings["warehouse"] = settings.get("warehouse") or (params.get("warehouse") or {}).get(
@@ -111,9 +146,12 @@ class NL2SQLEngine:
         common = {"question": question, "model": self.llm.model, "model_digest": self.digest(),
                   "prompt_version": PROMPT_VERSION}
         views = schema_mod.select_views(question, self.layer, self.settings["max_views"])
+        examples = pick_examples(question, views, self.examples, self.settings["few_shot"])
+        terms = [t.term for t in schema_mod.matched_terms(question, self.layer)]
+        steps = [_step("understand", "done", 0.0, views=views, glossary_terms=terms, examples=len(examples))]
         messages = build_messages(
             question, self.layer.schema_context(views), glossary=schema_mod.glossary_text(question, self.layer),
-            examples=pick_examples(question, views, self.examples, self.settings["few_shot"]),
+            examples=examples,
             history=[dict(t) if isinstance(t, dict) else {"role": t.role, "content": t.content}
                      for t in (history or [])])
 
@@ -121,57 +159,72 @@ class NL2SQLEngine:
         result = guard_result = None
         while attempts <= self.settings["repair_attempts"]:
             attempts += 1
+            if error is not None:
+                steps.append(_step("repair", "done", 0.0, attempt=attempts, reason=error))
             try:
                 t0 = time.perf_counter()
                 out = self.llm.chat(messages if error is None else repair_messages(messages, reply, error))
-                latency["llm"] += (time.perf_counter() - t0) * 1000
+                ms = (time.perf_counter() - t0) * 1000
+                latency["llm"] += ms
                 tokens["prompt"] += out.prompt_tokens
                 tokens["completion"] += out.completion_tokens
                 reply = out.text
             except LLMError as exc:
-                return self._answer(common, "failed", start, latency, tokens, attempts, error=f"LLM error: {exc}")
+                steps.append(_step("generate", "failed", 0.0, attempt=attempts, error=str(exc)))
+                return self._answer(common, "failed", start, latency, tokens, attempts, steps=steps,
+                                    error=f"LLM error: {exc}")
             try:
                 intent = parse_reply(reply)
             except ParseError as exc:
                 error = str(exc)
+                steps.append(_step("generate", "failed", ms, attempt=attempts, model=out.model, error=error))
                 continue
+            steps.append(_step("generate", "done", ms, attempt=attempts, model=out.model, action=intent.action))
             if intent.action == "clarify":
-                return self._answer(common, "clarify", start, latency, tokens, attempts, intent=intent,
+                return self._answer(common, "clarify", start, latency, tokens, attempts, intent=intent, steps=steps,
                                     clarification=intent.clarification)
             if intent.action == "refuse":
-                return self._answer(common, "refused", start, latency, tokens, attempts, intent=intent,
+                return self._answer(common, "refused", start, latency, tokens, attempts, intent=intent, steps=steps,
                                     reasons=[intent.reason or "the question cannot be answered safely"])
             sql = intent.sql
             if self.guard_settings is not None:
                 t0 = time.perf_counter()
                 guarded = self._run_guarded(sql, ctx)
-                latency["execute"] += (time.perf_counter() - t0) * 1000
+                ms = (time.perf_counter() - t0) * 1000
+                latency["execute"] += ms
+                steps.extend(_guarded_steps(guarded, ms))
                 outcome = self._guarded_outcome(guarded)
                 if outcome == "repair":
                     error = "; ".join(guarded.reasons) or guarded.error or "the query failed"
                     continue
-                return self._from_guarded(guarded, common, start, latency, tokens, attempts, intent, sql)
+                return self._from_guarded(guarded, common, start, latency, tokens, attempts, intent, sql, steps)
             t0 = time.perf_counter()
             guard_result = guard(sql, self.layer, ctx)
-            latency["validate"] += (time.perf_counter() - t0) * 1000
+            ms = (time.perf_counter() - t0) * 1000
+            latency["validate"] += ms
+            steps.append(_step("validate", "pass" if guard_result.passed else "block", ms,
+                               reasons=guard_result.reasons, source=guard_result.source))
             if not guard_result.passed:
                 if all(any(k in r for k in REPAIRABLE) for r in guard_result.reasons):
                     error = "; ".join(guard_result.reasons)
                     continue
-                return self._answer(common, "refused", start, latency, tokens, attempts, intent=intent,
+                return self._answer(common, "refused", start, latency, tokens, attempts, intent=intent, steps=steps,
                                     sql_generated=sql, guard=guard_result, reasons=guard_result.reasons)
             t0 = time.perf_counter()
             try:
                 result = self._execute(sql, ctx)
             except duckdb.Error as exc:
                 error = f"DuckDB error: {str(exc).splitlines()[0]}"
+                steps.append(_step("execute", "failed", (time.perf_counter() - t0) * 1000, error=error))
                 continue
             finally:
                 latency["execute"] += (time.perf_counter() - t0) * 1000
+            steps.append(_step("execute", "done", (time.perf_counter() - t0) * 1000, rows=result["row_count"],
+                               truncated=result["truncated"]))
             return self._answer(common, "ok", start, latency, tokens, attempts, intent=intent, sql_generated=sql,
-                                sql_executed=sql, guard=guard_result, **result)
+                                sql_executed=sql, guard=guard_result, steps=steps, **result)
         return self._answer(common, "failed", start, latency, tokens, attempts, intent=intent, sql_generated=sql,
-                            guard=guard_result, error=f"no valid SQL after {attempts} attempts: {error}")
+                            guard=guard_result, steps=steps, error=f"no valid SQL after {attempts} attempts: {error}")
 
     def run_sql(self, sql: str, user=None, *, question: str = "") -> Answer:
         """Re-run a saved report's SQL: same guard and scope as a fresh answer, no LLM."""
@@ -180,7 +233,10 @@ class NL2SQLEngine:
         latency = {"llm": 0.0, "validate": 0.0, "execute": 0.0}
         common = {"question": question, "model": self.llm.model, "prompt_version": PROMPT_VERSION}
         if self.guard_settings is not None:
-            return self._from_guarded(self._run_guarded(sql, ctx), common, start, latency, None, 0, None, sql)
+            t0 = time.perf_counter()
+            guarded = self._run_guarded(sql, ctx)
+            return self._from_guarded(guarded, common, start, latency, None, 0, None, sql,
+                                      _guarded_steps(guarded, (time.perf_counter() - t0) * 1000))
         result = guard(sql, self.layer, ctx)
         if not result.passed:
             return self._answer(common, "refused", start, latency, None, 0, sql_generated=sql, guard=result,
@@ -222,7 +278,7 @@ class NL2SQLEngine:
             return "repair"
         return "final"
 
-    def _from_guarded(self, guarded, common, start, latency, tokens, attempts, intent, sql) -> Answer:
+    def _from_guarded(self, guarded, common, start, latency, tokens, attempts, intent, sql, steps=None) -> Answer:
         info = {"verdict": "pass" if guarded.verdict.ok else "block", "reasons": guarded.reasons,
                 "notes": guarded.notes, "rule_ids": guarded.rule_ids, "suppressed_rows": guarded.suppressed_rows,
                 "source": "nsh_pipeline.guard"}
@@ -237,7 +293,7 @@ class NL2SQLEngine:
         else:
             fields.update(error=guarded.error or "; ".join(guarded.reasons))
         return self._answer(common, guarded.status, start, latency, tokens, attempts, intent=intent,
-                            guard_info=info, plan_sql=sql, **fields)
+                            guard_info=info, plan_sql=sql, steps=steps, **fields)
 
     def _execute(self, sql: str, ctx: UserContext) -> dict:
         con = scoped_connection(self.warehouse, self.layer, ctx)
@@ -255,7 +311,7 @@ class NL2SQLEngine:
 
     def _answer(self, common: dict, status: str, start: float, latency: dict, tokens: dict | None, attempts: int, *,
                 intent: Intent | None = None, guard: GuardResult | None = None, guard_info: dict | None = None,
-                plan_sql: str | None = None, **fields) -> Answer:
+                plan_sql: str | None = None, steps: list[dict] | None = None, **fields) -> Answer:
         latency = {k: round(v, 1) for k, v in latency.items()}
         latency["total"] = round((time.perf_counter() - start) * 1000, 1)
         model_intent = intent.model_dump() if intent else {}
@@ -265,7 +321,9 @@ class NL2SQLEngine:
         intent_out = {**model_intent, "model_views": model_intent.get("views", []), **(plan or {}),
                       "latency_ms": latency}
         return Answer(**common, status=status, attempts=attempts, latency_ms=latency["total"], tokens=tokens,
-                      intent=intent_out, guard=guard_info or (guard.as_dict() if guard else None), **fields)
+                      intent=intent_out, guard=guard_info or (guard.as_dict() if guard else None),
+                      steps=steps or [], definitions=definitions(plan, common.get("question", ""), self.layer),
+                      **fields)
 
 
 def load_engine(params: dict, llm: LLMClient | None = None) -> NL2SQLEngine:

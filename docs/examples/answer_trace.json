@@ -1,0 +1,138 @@
+{
+  "status": "ok",
+  "steps": [
+    {
+      "step": "understand",
+      "status": "done",
+      "ms": 0.0,
+      "detail": {
+        "views": [
+          "claims_view",
+          "substantiation_rate",
+          "swipes_view",
+          "tickets_view_qs"
+        ],
+        "glossary_terms": [
+          "service category",
+          "denied swipe",
+          "denial rate",
+          "swipe"
+        ],
+        "examples": 3
+      }
+    },
+    {
+      "step": "generate",
+      "status": "done",
+      "ms": 0.0,
+      "detail": {
+        "attempt": 1,
+        "model": "qwen2.5-coder:7b",
+        "action": "sql"
+      }
+    },
+    {
+      "step": "validate",
+      "status": "block",
+      "ms": 0.0,
+      "detail": {
+        "source": "nsh_pipeline.guard",
+        "rule_ids": [
+          "GUARD-COL-001"
+        ],
+        "reasons": [
+          "Unknown column: every column must exist in the semantic layer for its view. Found: Column 'category' could not be resolved."
+        ]
+      }
+    },
+    {
+      "step": "repair",
+      "status": "done",
+      "ms": 0.0,
+      "detail": {
+        "attempt": 2,
+        "reason": "Unknown column: every column must exist in the semantic layer for its view. Found: Column 'category' could not be resolved."
+      }
+    },
+    {
+      "step": "generate",
+      "status": "done",
+      "ms": 0.0,
+      "detail": {
+        "attempt": 2,
+        "model": "qwen2.5-coder:7b",
+        "action": "sql"
+      }
+    },
+    {
+      "step": "validate",
+      "status": "pass",
+      "ms": 0.0,
+      "detail": {
+        "source": "nsh_pipeline.guard",
+        "rule_ids": [
+          "GUARD-LIMIT-001"
+        ]
+      }
+    },
+    {
+      "step": "execute",
+      "status": "done",
+      "ms": 12.0,
+      "detail": {
+        "rows": 4
+      }
+    }
+  ],
+  "guard": {
+    "verdict": "pass",
+    "reasons": [],
+    "notes": [],
+    "rule_ids": [
+      "GUARD-LIMIT-001"
+    ],
+    "suppressed_rows": 0,
+    "source": "nsh_pipeline.guard"
+  },
+  "definitions": {
+    "metrics": [
+      {
+        "name": "denial_rate",
+        "label": "swipe denial rate",
+        "description": "Share of swipes denied (0-1)",
+        "unit": "ratio",
+        "view": "swipes_view"
+      }
+    ],
+    "views": [
+      {
+        "name": "swipes_view",
+        "description": "Benefit debit-card swipes and manual reimbursement requests, one row per swipe, with the adjudication outcome. Excluded organisations (NS Demo, NSAI) are removed.",
+        "grain": "one row per swipe",
+        "domain": "cards"
+      }
+    ],
+    "terms": [
+      {
+        "term": "service category",
+        "definition": "Kind of expense (Medical, Dental, Vision, Drugs & Medicine).",
+        "maps_to": "swipes_view.service_category"
+      },
+      {
+        "term": "denied swipe",
+        "definition": "Swipe whose status is Denied.",
+        "maps_to": "swipes_view.status = 'Denied'"
+      },
+      {
+        "term": "denial rate",
+        "definition": "Share of swipes whose status is Denied.",
+        "maps_to": "swipes_view.denial_rate"
+      },
+      {
+        "term": "swipe",
+        "definition": "A purchase with the benefit debit card (or a manual reimbursement request).",
+        "maps_to": "swipes_view"
+      }
+    ]
+  }
+}

@@ -57,6 +57,10 @@ class Answer(BaseModel):
     tokens: dict | None = None
     reasons: list[str] = Field(default_factory=list)
     error: str | None = None
+    # For the app's pipeline and governance panels: what the engine did, step by step (understand, generate,
+    # repair, validate, execute; each with status, ms and details), and the semantic-layer definitions it used.
+    steps: list[dict] = Field(default_factory=list)
+    definitions: dict = Field(default_factory=dict)
 
     def records(self) -> list[dict]:
         """Rows as dicts (column -> value)."""

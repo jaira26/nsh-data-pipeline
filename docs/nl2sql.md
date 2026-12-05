@@ -31,6 +31,20 @@ SQL as the model's answers, execution accuracy is 1.0 with 0 PHI and 0 tenant le
 because a few golden plans list `FILTER (WHERE ...)` conditions inconsistently (golden SQL matches its own plan
 for 177 of 198 questions).
 
+## For the app: pipeline and governance panels
+Every `Answer` also carries what the app needs to explain an answer, with no extra lookups
+(full example: `docs/examples/answer_trace.json`):
+
+| Field | Contents | Panel |
+|---|---|---|
+| `steps` | Ordered trace: `understand` (views picked, glossary terms matched, examples used) → `generate` (model, attempt, action) → `validate` (guard verdict, rule ids, rewrites such as GUARD-TENANT-001 / GUARD-LIMIT-001, reasons) → `repair` (why the first SQL was rejected) → `execute` (rows, result-check notes, suppressed rows). Each step: `step`, `status`, `ms`, `detail`. Never row values | Pipeline steps |
+| `guard` | Final verdict, reasons, notes (provisional data, suppressed cells, money units), rule ids, suppressed rows | Trust & governance |
+| `definitions` | `metrics` (label, description, unit, view, SQL), `views` (description, grain, domain), `terms` (glossary terms the question matched, with definitions) | Definitions next to the numbers |
+| `intent` | The SQL's plan (views, metrics, dimensions, filters, time range, order, limit) and latency per step | Pipeline steps |
+
+The API passes engine fields through by name (`api/engine.py → EngineAnswer`), so `steps`, `definitions` and
+`guard` reach the app once they are added to `EngineAnswer` and `AskResponse`.
+
 ## Statuses
 `ok` · `clarify` (one short question back) · `refused` (with reasons) · `failed` (LLM down, or no valid SQL after
 the repair). The audit line (`Answer.audit()`) never contains row values.
