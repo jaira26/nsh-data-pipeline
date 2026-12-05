@@ -161,6 +161,7 @@ venv.bak/
 
 # Pipeline data outputs: versioned by DVC, never by git (bias weights from M5)
 data/bias/
+data/scoring/
 
 # Spyder project settings
 .spyderproject
