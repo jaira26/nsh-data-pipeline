@@ -80,6 +80,10 @@ RULES: dict[str, Rule] = {r.rule_id: r for r in (
     Rule("RESULT-KEY-001", "result", "A join key that must be present is null.", "FR-7 rule 3"),
     Rule("RESULT-CTRL-001", "result", "The result does not reconcile to its control total.", "FR-7 rule 4"),
     Rule("RESULT-HAZARD-001", "result", "Known data hazard pattern (see note).", "FR-7 rule 5; section 14 / A8"),
+    # --- execution limits (FR-4 rule 4; enforced while the query runs, not only by the LIMIT rewrite) ---
+    Rule("RESULT-TIMEOUT-001", "result", "The query ran longer than the timeout and was stopped.", "FR-4 rule 4"),
+    Rule("RESULT-LIMIT-001", "result", "More rows came back than the row cap; only the first row_cap rows are "
+         "returned.", "FR-4 rule 4"),
 )}
 
 

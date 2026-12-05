@@ -1,8 +1,8 @@
 """The guard section of params.yaml (thresholds and lists the validator and result checks read)."""
 from __future__ import annotations
 
-REQUIRED_KEYS = ("dialect", "row_cap", "min_cell_size", "internal_roles", "tenant_roles", "person_counts",
-                 "result_checks")
+REQUIRED_KEYS = ("dialect", "row_cap", "query_timeout_seconds", "min_cell_size", "internal_roles", "tenant_roles",
+                 "person_counts", "result_checks")
 
 
 def guard_settings(params: dict) -> dict:
@@ -15,6 +15,8 @@ def guard_settings(params: dict) -> dict:
         raise ValueError(f"params.yaml -> guard is missing {missing}")
     if int(settings["row_cap"]) < 1:
         raise ValueError("guard.row_cap must be at least 1")
+    if float(settings["query_timeout_seconds"]) <= 0:
+        raise ValueError("guard.query_timeout_seconds must be positive")
     settings = dict(settings)
     settings["max_client_rows"] = max_client_rows(params, settings)
     return settings

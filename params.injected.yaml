@@ -303,6 +303,7 @@ api:
 guard:
   dialect: duckdb
   row_cap: 1000                    # LIMIT added or lowered to this (same as api.max_rows)
+  query_timeout_seconds: 30        # guard.execute interrupts a query running longer than this (status failed)
   min_cell_size: 11                # result rows counting fewer members/people than this are suppressed
   internal_roles: [internal]       # see every client; no tenant filter
   tenant_roles: [broker, client]   # tenant filter injected on every governed view they touch
