@@ -1,0 +1,22 @@
+{
+  "input": {
+    "sql": "SELECT member_id, SUM(denied_usd) AS denied FROM swipes_view WHERE member_id = 'm-000123' GROUP BY member_id",
+    "user": {
+      "user_id": "internal.analyst@example.com",
+      "role": "internal",
+      "client_ids": []
+    }
+  },
+  "verdict": {
+    "ok": false,
+    "sql_safe": null,
+    "reasons": [
+      "A PHI column may not reach the result (final SELECT output or top-level ORDER BY). Aggregate it instead, e.g. COUNT(DISTINCT member_id). Found: swipes_view.member_id.",
+      "A PHI column may not be compared to a literal value (no lookups of one person). Found: swipes_view.member_id = 'm-000123'."
+    ],
+    "rule_ids": [
+      "GUARD-PHI-001",
+      "GUARD-PHI-002"
+    ]
+  }
+}

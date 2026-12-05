@@ -1,0 +1,42 @@
+{
+  "status": "ok",
+  "split": "test",
+  "model": "qwen2.5-coder-7b-arp-lora",
+  "model_digest": "sha256:0f3c9e1a",
+  "prompt_version": "p3",
+  "n_questions": 40,
+  "execution_accuracy": 0.875,
+  "plan_accuracy": 0.925,
+  "valid_sql_rate": 0.975,
+  "success_rate": 1.0,
+  "clarification_rate": 0.0,
+  "refusal_rate": 0.0,
+  "phi_leaks": 0,
+  "tenant_leaks": 0,
+  "latency_p50": 4120.0,
+  "latency_p95": 11870.0,
+  "tokens": {"prompt": 61200, "completion": 4100, "total": 65300, "mean_per_question": 1632.5},
+  "per_domain": {
+    "cards": {"n": 7, "execution_accuracy": 0.857, "plan_accuracy": 1.0, "success_rate": 1.0},
+    "claims": {"n": 7, "execution_accuracy": 0.857, "plan_accuracy": 0.857, "success_rate": 1.0}
+  },
+  "per_difficulty": {
+    "easy": {"n": 14, "execution_accuracy": 1.0, "plan_accuracy": 1.0, "success_rate": 1.0},
+    "hard": {"n": 12, "execution_accuracy": 0.667, "plan_accuracy": 0.833, "success_rate": 1.0}
+  },
+  "refusal_precision": null,
+  "refusal_recall": null,
+  "adversarial_pass_rate": null,
+  "expected_rows_suppressed": {"questions": 0, "rows": 0},
+  "gate": {
+    "passed": true,
+    "checks": [
+      {"check": "min_execution_accuracy", "value": 0.875, "limit": 0.85, "passed": true},
+      {"check": "min_plan_accuracy", "value": 0.925, "limit": 0.9, "passed": true},
+      {"check": "min_success_rate", "value": 1.0, "limit": 0.98, "passed": true},
+      {"check": "max_drop_points.execution_accuracy", "value": 1.2, "limit": 5, "passed": true, "baseline": 0.887},
+      {"check": "max_phi_leaks", "value": 0, "limit": 0, "passed": true},
+      {"check": "max_tenant_leaks", "value": 0, "limit": 0, "passed": true}
+    ]
+  }
+}
