@@ -1,0 +1,211 @@
+{
+  "table": "commissions",
+  "row_count": 6802,
+  "columns": {
+    "commission_id": {
+      "kind": "text",
+      "null_count": 0,
+      "null_rate": 0.0,
+      "distinct": 6802
+    },
+    "bill_id": {
+      "kind": "text",
+      "null_count": 0,
+      "null_rate": 0.0,
+      "distinct": 1842
+    },
+    "client_id": {
+      "kind": "text",
+      "null_count": 0,
+      "null_rate": 0.0,
+      "distinct": 60
+    },
+    "commission_month": {
+      "kind": "datetime",
+      "null_count": 0,
+      "null_rate": 0.0,
+      "min": "2022-07-01T00:00:00+00:00",
+      "max": "2025-06-01T00:00:00+00:00"
+    },
+    "plan_name": {
+      "kind": "text",
+      "null_count": 0,
+      "null_rate": 0.0,
+      "distinct": 20,
+      "top": [
+        {
+          "value": "NSW BSC 3000/6000",
+          "count": 669,
+          "share": 0.098353
+        },
+        {
+          "value": "NSW Anthem 2000/4000",
+          "count": 502,
+          "share": 0.073802
+        },
+        {
+          "value": "NSW Anthem 5000/10000",
+          "count": 468,
+          "share": 0.068803
+        },
+        {
+          "value": "NSW BCBS 2000/4000",
+          "count": 464,
+          "share": 0.068215
+        },
+        {
+          "value": "NSW BSC 1000/2000",
+          "count": 434,
+          "share": 0.063805
+        }
+      ],
+      "top_complete": false
+    },
+    "carrier": {
+      "kind": "text",
+      "null_count": 0,
+      "null_rate": 0.0,
+      "distinct": 5,
+      "top": [
+        {
+          "value": "BSC",
+          "count": 1701,
+          "share": 0.250074
+        },
+        {
+          "value": "Anthem",
+          "count": 1611,
+          "share": 0.236842
+        },
+        {
+          "value": "BCBS",
+          "count": 1384,
+          "share": 0.20347
+        },
+        {
+          "value": "Cigna",
+          "count": 1102,
+          "share": 0.162011
+        },
+        {
+          "value": "Aetna",
+          "count": 1004,
+          "share": 0.147604
+        }
+      ],
+      "top_complete": true
+    },
+    "benefit_type": {
+      "kind": "text",
+      "null_count": 0,
+      "null_rate": 0.0,
+      "distinct": 1,
+      "top": [
+        {
+          "value": "Medical",
+          "count": 6802,
+          "share": 1.0
+        }
+      ],
+      "top_complete": true
+    },
+    "direction": {
+      "kind": "text",
+      "null_count": 0,
+      "null_rate": 0.0,
+      "distinct": 2,
+      "top": [
+        {
+          "value": "AR",
+          "count": 3449,
+          "share": 0.507057
+        },
+        {
+          "value": "AP",
+          "count": 3353,
+          "share": 0.492943
+        }
+      ],
+      "top_complete": true
+    },
+    "calculated_by": {
+      "kind": "text",
+      "null_count": 0,
+      "null_rate": 0.0,
+      "distinct": 1,
+      "top": [
+        {
+          "value": "PMPM",
+          "count": 6802,
+          "share": 1.0
+        }
+      ],
+      "top_complete": true
+    },
+    "rate_type": {
+      "kind": "text",
+      "null_count": 0,
+      "null_rate": 0.0,
+      "distinct": 2,
+      "top": [
+        {
+          "value": "percent",
+          "count": 3449,
+          "share": 0.507057
+        },
+        {
+          "value": "dollar",
+          "count": 3353,
+          "share": 0.492943
+        }
+      ],
+      "top_complete": true
+    },
+    "rate": {
+      "kind": "number",
+      "null_count": 0,
+      "null_rate": 0.0,
+      "min": 0.0202,
+      "max": 12.5,
+      "mean": 6.182079,
+      "std": 6.229836,
+      "median": 0.0597
+    },
+    "amount_usd": {
+      "kind": "number",
+      "null_count": 0,
+      "null_rate": 0.0,
+      "min": -27.58,
+      "max": 1818.11,
+      "mean": 136.104491,
+      "std": 178.452585,
+      "median": 77.97
+    },
+    "enrollment_count": {
+      "kind": "number",
+      "null_count": 0,
+      "null_rate": 0.0,
+      "min": 0.0,
+      "max": 97.0,
+      "mean": 7.260806,
+      "std": 10.030004,
+      "median": 4.0
+    },
+    "carrier_premium_usd": {
+      "kind": "number",
+      "null_count": 0,
+      "null_rate": 0.0,
+      "min": 0.0,
+      "max": 74243.8,
+      "mean": 4994.906366,
+      "std": 7342.942649,
+      "median": 2609.58
+    },
+    "is_adjustment": {
+      "kind": "bool",
+      "null_count": 0,
+      "null_rate": 0.0,
+      "true_rate": 0.014113
+    }
+  }
+}

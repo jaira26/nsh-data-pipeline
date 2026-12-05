@@ -4,16 +4,16 @@
 
 ## Summary
 
-- **4,881 swipes analysed** out of 4,881. Dropped: 0 orphan swipes (member not in `members`) and 0 with an unknown or excluded client. 0 swipes have an unparseable paid amount and are left out of the average paid.
-- Overall denial rate **10.2%**; substantiation rate **2.7%** of 3,916 paid debit-card swipes.
-- **No slice is flagged.** Every slice with at least 30 swipes is within 10 points and 1.5× of the overall rate, or its gap is not significant.
-- Too small to judge (fewer than 30 swipes): is_vip = True (n = 7).
+- **16,431 swipes analysed** out of 16,431. Dropped: 0 orphan swipes (member not in `members`) and 0 with an unknown or excluded client. 0 swipes have an unparseable paid amount and are left out of the average paid.
+- Overall denial rate **9.3%**; substantiation rate **2.5%** of 13,156 paid debit-card swipes.
+- **No slice is flagged.** Every slice with at least 30 swipes is within 10 points of the overall rate and within 1.5× of it (or less than 2 points above it), or its gap is not significant.
+- Too small to judge (fewer than 30 swipes): is_vip = True (n = 29).
 
 ## Method
 
 - **Slices:** `state`, `group_size_bucket`, `client_status`, `age_band`, `is_vip`, `coverage_tier`, `employee_status`, `gender`. Client attributes come from `clients` (NS Demo and NSAI removed), member attributes from `members`; every swipe is joined to its client and member. Missing values form their own `Unknown` slice. `client_type` is not sliced because it is mostly null.
 - **Metrics per slice**, computed with Fairlearn's `MetricFrame`: denial rate (share of swipes with status Denied), substantiation rate (share of paid debit-card swipes that need substantiation) and average paid per swipe (descriptive only, since amounts depend on the plan).
-- **Flag rule** (`params.yaml → bias`): a slice is flagged when its rate is higher than the overall rate by more than 10 percentage points or 1.5×, it has at least 30 swipes, and a one-sided Fisher exact test against all other swipes gives p < 0.01 divided by the number of slices tested (Bonferroni correction: dozens of slices are tested at once, so without it chance gaps get flagged). A lower-than-overall rate is not flagged: it is no burden on the group.
+- **Flag rule** (`params.yaml → bias`): a slice is flagged when its rate is higher than the overall rate by more than 10 percentage points, or by more than 1.5× with a gap of at least 2 points (a 1.5× gap on a rare outcome can be under a point), it has at least 30 swipes, and a one-sided Fisher exact test against all other swipes gives p < 0.01 divided by the number of slices tested (Bonferroni correction: dozens of slices are tested at once, so without it chance gaps get flagged). A lower-than-overall rate is not flagged: it is no burden on the group.
 - **Proxy check:** the flag with the most excess outcomes (swipes × gap to the rest) is the root candidate. Every flag on another dimension is re-tested without the root slice's swipes; a flag that disappears is reported as a proxy, not as separate bias.
 - There is no model in this pipeline yet, so these outcome rates stand in for model performance per slice. The same slicing can be re-run on model predictions later.
 
@@ -29,43 +29,43 @@ None.
 
 | Slice | Swipes | Denial rate | Paid debit swipes | Substantiation rate | Avg paid |
 |---|---|---|---|---|---|
-| group_size_bucket = 1-9 | 487 | 8.8% | 391 | 2.0% | $95.98 |
-| group_size_bucket = 10-24 | 1,308 | 8.9% | 1,069 | 2.7% | $100.17 |
-| group_size_bucket = 25-49 | 914 | 8.3% | 746 | 2.7% | $103.75 |
-| group_size_bucket = 50-99 | 247 | 13.8% | 189 | 3.2% | $108.39 |
-| group_size_bucket = 100-249 | 1,382 | 12.6% | 1,085 | 2.7% | $99.68 |
-| group_size_bucket = 250+ | 543 | 10.5% | 436 | 2.8% | $103.07 |
-| age_band = 18-25 | 727 | 12.5% | 557 | 2.9% | $105.01 |
-| age_band = 26-34 | 841 | 11.5% | 677 | 2.1% | $94.77 |
-| age_band = 35-44 | 935 | 11.9% | 740 | 4.1% | $100.77 |
-| age_band = 45-54 | 889 | 9.6% | 713 | 3.2% | $103.30 |
-| age_band = 55-64 | 1,050 | 7.1% | 869 | 1.5% | $102.19 |
-| age_band = 65+ | 439 | 9.3% | 360 | 2.2% | $99.53 |
-| state = AZ | 205 | 4.9% | 177 | 4.0% | $95.81 |
-| state = CA | 867 | 9.6% | 707 | 3.3% | $96.31 |
-| state = CO | 136 | 7.4% | 110 | 1.8% | $103.97 |
-| state = ID | 179 | 5.0% | 149 | 2.0% | $84.23 |
-| state = NV | 129 | 10.9% | 98 | 3.1% | $98.28 |
-| state = NY | 79 | 11.4% | 65 | 1.5% | $70.78 |
-| state = OR | 2,305 | 11.7% | 1,819 | 2.3% | $101.26 |
-| state = TX | 268 | 7.1% | 224 | 3.1% | $117.18 |
-| state = UT | 170 | 5.9% | 139 | 1.4% | $119.26 |
-| state = WA | 543 | 12.3% | 428 | 3.3% | $105.67 |
-| client_status = Active | 3,784 | 10.7% | 3,014 | 2.9% | $99.87 |
-| client_status = Implementation | 129 | 8.5% | 110 | 1.8% | $95.30 |
-| client_status = Run Out | 41 | 7.3% | 34 | 0.0% | $115.65 |
-| client_status = Terminated | 927 | 8.8% | 758 | 1.8% | $105.86 |
-| employee_status = COBRA Enrolled | 155 | 3.9% | 134 | 3.7% | $118.50 |
-| employee_status = Enrolled | 4,606 | 10.5% | 3,678 | 2.6% | $100.78 |
-| employee_status = Other | 120 | 7.5% | 104 | 2.9% | $87.61 |
-| coverage_tier = EC | 712 | 11.5% | 562 | 1.4% | $101.78 |
-| coverage_tier = EE | 2,368 | 10.1% | 1,912 | 3.1% | $99.35 |
-| coverage_tier = EF | 947 | 11.5% | 738 | 2.8% | $97.95 |
-| coverage_tier = ES | 854 | 8.3% | 704 | 2.3% | $108.44 |
-| gender = F | 2,393 | 10.0% | 1,921 | 2.5% | $100.46 |
-| gender = M | 2,488 | 10.5% | 1,995 | 2.8% | $101.56 |
-| is_vip = False | 4,874 | 10.3% | 3,910 | 2.7% | $101.08 |
-| is_vip = True | 7 | 0.0% (too small) | 6 | 0.0% (too small) | $64.20 |
+| group_size_bucket = 1-9 | 2,010 | 9.5% | 1,624 | 4.0% | $102.77 |
+| group_size_bucket = 10-24 | 5,252 | 8.1% | 4,250 | 2.0% | $98.56 |
+| group_size_bucket = 25-49 | 3,642 | 8.7% | 2,923 | 2.4% | $99.72 |
+| group_size_bucket = 50-99 | 880 | 9.4% | 703 | 2.1% | $108.40 |
+| group_size_bucket = 100-249 | 2,664 | 11.2% | 2,115 | 2.8% | $97.29 |
+| group_size_bucket = 250+ | 1,983 | 10.9% | 1,541 | 2.5% | $93.96 |
+| age_band = 18-25 | 2,293 | 8.7% | 1,852 | 2.8% | $99.21 |
+| age_band = 26-34 | 2,985 | 8.0% | 2,420 | 2.1% | $100.31 |
+| age_band = 35-44 | 3,043 | 9.6% | 2,430 | 2.3% | $101.46 |
+| age_band = 45-54 | 3,305 | 9.6% | 2,613 | 2.9% | $98.97 |
+| age_band = 55-64 | 3,552 | 9.4% | 2,858 | 2.4% | $99.04 |
+| age_band = 65+ | 1,253 | 12.1% | 983 | 3.1% | $90.75 |
+| state = AZ | 893 | 8.7% | 721 | 2.2% | $94.09 |
+| state = CA | 1,988 | 9.2% | 1,579 | 2.8% | $98.59 |
+| state = CO | 519 | 10.8% | 400 | 2.5% | $100.70 |
+| state = ID | 743 | 8.6% | 590 | 2.5% | $95.06 |
+| state = NV | 491 | 7.3% | 407 | 2.7% | $101.68 |
+| state = NY | 201 | 15.9% | 154 | 2.6% | $87.44 |
+| state = OR | 7,551 | 9.8% | 6,021 | 2.6% | $98.44 |
+| state = TX | 1,573 | 6.9% | 1,309 | 2.4% | $100.00 |
+| state = UT | 693 | 8.2% | 562 | 3.6% | $102.30 |
+| state = WA | 1,779 | 9.8% | 1,413 | 1.8% | $104.71 |
+| client_status = Active | 11,514 | 9.7% | 9,185 | 2.6% | $98.02 |
+| client_status = Implementation | 661 | 6.4% | 545 | 2.8% | $110.26 |
+| client_status = Run Out | 282 | 6.0% | 226 | 2.2% | $110.19 |
+| client_status = Terminated | 3,974 | 8.9% | 3,200 | 2.5% | $99.56 |
+| employee_status = COBRA Enrolled | 466 | 10.7% | 360 | 3.1% | $95.62 |
+| employee_status = Enrolled | 15,494 | 9.2% | 12,422 | 2.5% | $99.40 |
+| employee_status = Other | 471 | 10.4% | 374 | 3.5% | $92.57 |
+| coverage_tier = EC | 2,259 | 10.1% | 1,790 | 2.5% | $95.10 |
+| coverage_tier = EE | 7,928 | 8.9% | 6,382 | 2.7% | $100.95 |
+| coverage_tier = EF | 3,293 | 9.8% | 2,629 | 2.1% | $98.71 |
+| coverage_tier = ES | 2,951 | 9.3% | 2,355 | 2.7% | $97.61 |
+| gender = F | 8,047 | 9.6% | 6,443 | 2.6% | $98.80 |
+| gender = M | 8,384 | 9.0% | 6,713 | 2.5% | $99.38 |
+| is_vip = False | 16,402 | 9.3% | 13,135 | 2.5% | $99.06 |
+| is_vip = True | 29 | 3.4% (too small) | 21 | 4.8% (too small) | $118.20 |
 
 ## Interpretation
 
@@ -82,6 +82,6 @@ Slices with fewer than 30 swipes are reported as too small to judge, never as fa
 - **Employee status buckets are our own rule** ([decision #3](https://github.com/jaira26/nsh-data-pipeline/blob/main/docs/decisions.md)): COBRA with an active benefit → COBRA Enrolled; terminated → Other; active benefit → Enrolled; otherwise Not Enrolled. A different rule would move members between `employee_status` slices.
 - **Group-size buckets are our choice** ([decision #10](https://github.com/jaira26/nsh-data-pipeline/blob/main/docs/decisions.md)): 1-9, 10-24, 25-49, 50-99, 100-249, 250+. Other cut-offs would merge or split the `group_size_bucket` slices.
 - **The 40-hour ticket SLA is an assumption** ([decision #4](https://github.com/jaira26/nsh-data-pipeline/blob/main/docs/decisions.md)). This report slices swipes, not tickets, so it does not use the SLA; a future fairness view of SLA breaches would inherit it.
-- The flag thresholds (10 pts, 1.5×, n ≥ 30, p < 0.01 before Bonferroni) are our defaults ([decisions #16–#20](https://github.com/jaira26/nsh-data-pipeline/blob/main/docs/decisions.md)); change them in `params.yaml → bias`.
+- The flag thresholds (10 pts, 1.5× with ≥ 2 pts, n ≥ 30, p < 0.01 before Bonferroni) are our defaults ([decisions #16–#20](https://github.com/jaira26/nsh-data-pipeline/blob/main/docs/decisions.md)); change them in `params.yaml → bias`.
 - The data is synthetic: rates reflect the generator, so this report demonstrates the method and says nothing about real NSH members.
 - Dimensions are tested one at a time, plus the proxy check. Intersections such as state × age band are not tested, because most would fall below the minimum size at this data scale.

@@ -23,37 +23,43 @@
     {
       "table": "swipes",
       "status": "passed",
-      "rows": 4881,
+      "rows": 16431,
       "errors": []
     },
     {
       "table": "claims",
       "status": "passed",
-      "rows": 66,
+      "rows": 223,
       "errors": []
     },
     {
       "table": "tickets",
       "status": "passed",
-      "rows": 166,
+      "rows": 741,
       "errors": []
     },
     {
       "table": "bill_lines",
       "status": "passed",
-      "rows": 6499,
+      "rows": 24694,
       "errors": []
     },
     {
       "table": "reserves",
       "status": "passed",
-      "rows": 360,
+      "rows": 1842,
       "errors": []
     },
     {
       "table": "ledger",
       "status": "passed",
-      "rows": 4256,
+      "rows": 14459,
+      "errors": []
+    },
+    {
+      "table": "commissions",
+      "status": "passed",
+      "rows": 6802,
       "errors": []
     }
   ]

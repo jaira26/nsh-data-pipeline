@@ -1,12 +1,12 @@
 {
   "step": "anomalies",
-  "generated_at": "2026-11-13T22:21:27+00:00",
+  "generated_at": "2026-12-05T22:24:48+00:00",
   "processed_dir": "data/processed",
   "raw_dir": "data/raw",
   "as_of": "2025-06-15",
   "mode": "strict",
   "critical_failed": 0,
-  "warnings_failed": 1,
+  "warnings_failed": 0,
   "checks": {
     "duplicate_bill_lines": {
       "severity": "critical",
@@ -53,8 +53,8 @@
     "future_dates": {
       "severity": "warning",
       "status": "ran",
-      "passed": false,
-      "count": 5
+      "passed": true,
+      "count": 0
     },
     "negative_amounts": {
       "severity": "warning",

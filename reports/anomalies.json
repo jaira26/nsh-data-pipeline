@@ -83,22 +83,11 @@
     "check": "future_dates",
     "severity": "warning",
     "status": "ran",
-    "passed": false,
-    "count": 5,
-    "sample_record_ids": [
-      "claims:CLM-100018",
-      "claims:CLM-100023",
-      "claims:CLM-100024",
-      "claims:CLM-100056",
-      "claims:CLM-100060"
-    ],
-    "message": "5 records dated after the as-of date 2025-06-15",
-    "details": {
-      "claims.created_at": {
-        "count": 5,
-        "max": "2025-06-25T00:00:00+00:00"
-      }
-    }
+    "passed": true,
+    "count": 0,
+    "sample_record_ids": [],
+    "message": "no service or creation date after 2025-06-15",
+    "details": {}
   },
   {
     "check": "negative_amounts",

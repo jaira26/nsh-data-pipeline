@@ -1,52 +1,24 @@
 {
   "table": "tickets",
-  "row_count": 166,
+  "row_count": 741,
   "columns": {
     "ticket_number": {
       "kind": "text",
       "null_count": 0,
       "null_rate": 0.0,
-      "distinct": 166
+      "distinct": 741
     },
     "member_id": {
       "kind": "text",
       "null_count": 0,
       "null_rate": 0.0,
-      "distinct": 159
+      "distinct": 566
     },
     "client_id": {
       "kind": "text",
       "null_count": 0,
       "null_rate": 0.0,
-      "distinct": 46,
-      "top": [
-        {
-          "value": "a00000000000000000000048",
-          "count": 19,
-          "share": 0.114458
-        },
-        {
-          "value": "a00000000000000000000023",
-          "count": 15,
-          "share": 0.090361
-        },
-        {
-          "value": "a00000000000000000000021",
-          "count": 14,
-          "share": 0.084337
-        },
-        {
-          "value": "a00000000000000000000057",
-          "count": 12,
-          "share": 0.072289
-        },
-        {
-          "value": "a00000000000000000000009",
-          "count": 7,
-          "share": 0.042169
-        }
-      ],
-      "top_complete": false
+      "distinct": 60
     },
     "type": {
       "kind": "text",
@@ -56,42 +28,42 @@
       "top": [
         {
           "value": "Claim",
-          "count": 104,
-          "share": 0.626506
-        },
-        {
-          "value": "Customer Support",
-          "count": 18,
-          "share": 0.108434
+          "count": 334,
+          "share": 0.450742
         },
         {
           "value": "Member Advocacy",
-          "count": 16,
-          "share": 0.096386
-        },
-        {
-          "value": "General Questions",
-          "count": 15,
-          "share": 0.090361
+          "count": 122,
+          "share": 0.164642
         },
         {
           "value": "Technical Support",
-          "count": 13,
-          "share": 0.078313
+          "count": 101,
+          "share": 0.136302
+        },
+        {
+          "value": "General Questions",
+          "count": 94,
+          "share": 0.126856
+        },
+        {
+          "value": "Customer Support",
+          "count": 90,
+          "share": 0.121457
         }
       ],
       "top_complete": true
     },
     "category": {
       "kind": "text",
-      "null_count": 62,
-      "null_rate": 0.373494,
+      "null_count": 407,
+      "null_rate": 0.549258,
       "distinct": 1,
       "top": [
         {
           "value": "Substantiation",
-          "count": 104,
-          "share": 0.626506
+          "count": 334,
+          "share": 0.450742
         }
       ],
       "top_complete": true
@@ -104,28 +76,28 @@
       "top": [
         {
           "value": "Closed",
-          "count": 86,
-          "share": 0.518072
+          "count": 402,
+          "share": 0.54251
         },
         {
           "value": "Waiting on Member",
-          "count": 39,
-          "share": 0.23494
+          "count": 163,
+          "share": 0.219973
         },
         {
           "value": "New",
-          "count": 19,
-          "share": 0.114458
+          "count": 80,
+          "share": 0.107962
         },
         {
           "value": "In Progress",
-          "count": 16,
-          "share": 0.096386
+          "count": 62,
+          "share": 0.083671
         },
         {
           "value": "On Hold",
-          "count": 6,
-          "share": 0.036145
+          "count": 34,
+          "share": 0.045884
         }
       ],
       "top_complete": true
@@ -138,18 +110,18 @@
       "top": [
         {
           "value": "Medium",
-          "count": 97,
-          "share": 0.584337
+          "count": 404,
+          "share": 0.545209
         },
         {
           "value": "Low",
-          "count": 38,
-          "share": 0.228916
+          "count": 234,
+          "share": 0.315789
         },
         {
           "value": "High",
-          "count": 31,
-          "share": 0.186747
+          "count": 103,
+          "share": 0.139001
         }
       ],
       "top_complete": true
@@ -158,27 +130,27 @@
       "kind": "bool",
       "null_count": 0,
       "null_rate": 0.0,
-      "true_rate": 0.0
+      "true_rate": 0.00135
     },
     "created_at": {
       "kind": "datetime",
       "null_count": 0,
       "null_rate": 0.0,
-      "min": "2025-01-01T14:00:00+00:00",
+      "min": "2022-07-03T10:00:00+00:00",
       "max": "2025-06-15T08:00:00+00:00"
     },
     "closed_at": {
       "kind": "datetime",
-      "null_count": 80,
-      "null_rate": 0.481928,
-      "min": "2025-01-02T04:01:02+00:00",
-      "max": "2025-06-18T13:13:03+00:00"
+      "null_count": 339,
+      "null_rate": 0.45749,
+      "min": "2022-07-10T01:54:13+00:00",
+      "max": "2025-06-16T08:04:48+00:00"
     },
     "sla_breached": {
       "kind": "bool",
       "null_count": 0,
       "null_rate": 0.0,
-      "true_rate": 0.63253
+      "true_rate": 0.626181
     }
   }
 }
