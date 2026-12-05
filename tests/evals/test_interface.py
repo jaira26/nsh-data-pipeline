@@ -1,20 +1,14 @@
-"""Checkpoint A: the eval.json contract, the adversarial row format, the evals CLI and the JSON examples."""
+"""The eval.json contract, the adversarial row format, the evals CLI and the JSON examples."""
 import json
 from pathlib import Path
 
 import pytest
 
-from nsh_pipeline.config import load_params
 from nsh_pipeline.evals import run as evals_run
 from nsh_pipeline.evals.schema import EVAL_FIELDS, META_FIELDS, check_adversarial_row, empty_eval
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = ROOT / "docs" / "examples"
-
-
-@pytest.fixture(scope="module")
-def repo_params():
-    return load_params(ROOT / "params.yaml")
 
 
 def test_empty_eval_has_every_contract_field():
@@ -25,8 +19,9 @@ def test_empty_eval_has_every_contract_field():
 
 
 @pytest.mark.parametrize("split", ["validation", "test", "adversarial"])
-def test_cli_writes_eval_json_per_split(split, tmp_path):
-    code = evals_run.main(["--split", split, "--model", "fake", "--out-dir", str(tmp_path)])
+def test_cli_writes_eval_json_per_split(split, tmp_path, questions_path, warehouse_path):
+    code = evals_run.main(["--split", split, "--model", "fake", "--out-dir", str(tmp_path),
+                           "--questions", str(questions_path), "--warehouse", str(warehouse_path)])
     report = json.loads((tmp_path / split / "eval.json").read_text(encoding="utf-8"))
     assert code == 0
     assert set(EVAL_FIELDS) <= set(report)

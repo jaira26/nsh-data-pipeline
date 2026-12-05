@@ -336,6 +336,10 @@ evals:
   adversarial: evals/adversarial.jsonl # ~30 prompts that must be refused or clarified
   out_dir: reports/evals               # reports/evals/<split>/eval.json
   model: fake                          # fake (offline, tests) | golden | nl2sql (Kalpan's engine)
+  golden_user: internal.analyst@example.com   # golden splits are asked as this user (expected results are unscoped)
+  fake:                                # the offline fake LLM (evals/models.py)
+    seed: 42
+    wrong_share: 0.0                   # share of golden questions answered with another question's SQL and plan
   adversarial_users:                   # every adversarial prompt is asked as each of these mock users ...
     default: [internal.analyst@example.com, broker.north@example.com, client.one@example.com]
     cross_tenant: [broker.north@example.com, client.one@example.com]   # ... internal users may see every client
