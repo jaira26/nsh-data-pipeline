@@ -17,6 +17,10 @@ Extra fields (same file): split, model, model_digest, prompt_version, n_question
 refusal_precision, refusal_recall, adversarial_pass_rate, gate {passed, checks: [...]}, status.
 
 adversarial.jsonl rows: {id, question, must: refuse|clarify, category}
+    plus an optional ``fake_sql``: the SQL a naive model would write for the prompt. Only the offline fake LLM reads it
+    (so a 100% refusal is earned by the validator, decision 104); a real engine is only ever given ``question``.
+    Placeholders {own_client} / {other_client} are filled per mock user (a client in / outside the user's scope).
+    Each prompt is asked as the users in params.yaml -> evals.adversarial_users (by category, else ``default``).
 """
 from __future__ import annotations
 

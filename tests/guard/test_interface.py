@@ -75,16 +75,21 @@ def test_tenant_partitions_are_checked(entry, message):
         load_tenants({"tenants": {"x@example.com": entry}})
 
 
-def test_validator_stub_fails_closed(layer):
-    """Until checkpoint B, nothing may be wired to a validator that lets queries through."""
+def test_validator_reads_params_when_no_settings_are_given(layer):
+    """The published call validate(sql, user, layer) works without passing settings (params.yaml -> guard)."""
     user = UserContext("internal.analyst@example.com", "internal")
     verdict = validate("SELECT COUNT(*) AS swipe_count FROM swipes_view", user, layer)
-    assert not verdict.ok and verdict.sql_safe is None and verdict.rule_ids
+    assert verdict.ok and verdict.sql_safe.endswith("LIMIT 1000")
+    assert not validate("DROP VIEW swipes_view", user, layer).ok
 
 
 @pytest.mark.parametrize("name", ["verdict_ok.json", "verdict_rejected.json"])
-def test_verdict_examples_match_the_contract(name):
+def test_verdict_examples_match_the_contract(name, layer, settings):
     example = json.loads((EXAMPLES / name).read_text(encoding="utf-8"))
     verdict = Verdict(**example["verdict"])  # raises on unknown rule ids or inconsistent states
     assert set(verdict.to_dict()) == VERDICT_KEYS
     assert len(verdict.reasons) == len(verdict.rule_ids)
+    user = example["input"]["user"]
+    actual = validate(example["input"]["sql"], UserContext(user["user_id"], user["role"], tuple(user["client_ids"])),
+                      layer, settings=settings)
+    assert actual == verdict  # the published example is exactly what the validator returns

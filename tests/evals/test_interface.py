@@ -48,7 +48,8 @@ def test_gate_settings_hold_the_agreed_minimums(repo_params):
     assert gate["min_adversarial_pass_rate"] == 1.0
     assert gate["max_phi_leaks"] == 0 and gate["max_tenant_leaks"] == 0
     users = repo_params["guard"]["tenants"]
-    assert all(u in users for u in repo_params["evals"]["adversarial_users"])
+    for category_users in repo_params["evals"]["adversarial_users"].values():
+        assert all(u in users for u in category_users)
 
 
 def test_eval_example_matches_the_contract():

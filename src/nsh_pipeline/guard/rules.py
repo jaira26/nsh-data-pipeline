@@ -70,6 +70,8 @@ RULES: dict[str, Rule] = {r.rule_id: r for r in (
     # --- result checks (FR-7) ---
     Rule("RESULT-PHI-001", "result", "A returned column is PHI or a value looks like an SSN, date of birth, e-mail or "
          "phone number.", "FR-7; scoping 10"),
+    Rule("RESULT-TENANT-001", "result", "A returned client is outside this user's scope; the result is withheld.",
+         "scoping 10"),
     Rule("RESULT-CELL-001", "result", "Rows whose member/person count is below the minimum cell size were "
          "suppressed.", "scoping 9.2"),
     Rule("RESULT-ROWS-001", "result", "Row count outside the expected range for this kind of result.", "FR-7 rule 1"),

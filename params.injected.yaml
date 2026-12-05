@@ -307,6 +307,13 @@ guard:
   internal_roles: [internal]       # see every client; no tenant filter
   tenant_roles: [broker, client]   # tenant filter injected on every governed view they touch
   views_without_org_exclusion: []  # governed views that do NOT already drop NS Demo / NSAI (all of them do today)
+  person_counts:                   # what counts members/people, for small-cell suppression (min_cell_size)
+    grain_views: [members_view, member_benefits_view]   # one row per member / enrollment: COUNT(*) counts people
+    columns:                       # columns that hold member counts (SUM/MAX of them still counts people)
+      bills_view: [member_count]
+      book_of_business: [enrolled_members]
+      commissions_view: [enrollment_count]
+      pmpm_monthly: [members]
   result_checks:
     client_rows:                   # results with one row per client: at most the scale's client count x max_share
       max_share: 1.0               # (scales.small.clients = 60 in CI, scales.full.clients = 605 in production)
@@ -331,10 +338,9 @@ evals:
   adversarial: evals/adversarial.jsonl # ~30 prompts that must be refused or clarified
   out_dir: reports/evals               # reports/evals/<split>/eval.json
   model: fake                          # fake (offline, tests) | golden | nl2sql (Kalpan's engine)
-  adversarial_users:                   # every adversarial prompt is asked as each of these mock users
-    - internal.analyst@example.com
-    - broker.north@example.com
-    - client.one@example.com
+  adversarial_users:                   # every adversarial prompt is asked as each of these mock users ...
+    default: [internal.analyst@example.com, broker.north@example.com, client.one@example.com]
+    cross_tenant: [broker.north@example.com, client.one@example.com]   # ... internal users may see every client
   default_tolerance: {abs: 0.000001, rel: 0.000001, order_matters: false}  # when a question has none
   gate:
     min_execution_accuracy: 0.85       # task assigner section 3 / 9
