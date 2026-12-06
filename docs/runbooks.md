@@ -1,0 +1,119 @@
+# Runbooks: serving on GCP
+
+Owner: Hiral Hitesh Rana · final task assigner §5 (person 5) · Set-up: [deployment.md](deployment.md)
+
+What to do when something goes wrong with the Cloud Run deployment. Every alert email links to one of these
+sections. All commands use `--project nsh-capstone-hiral --region us-east1` (left out below for readability:
+run `gcloud config set project nsh-capstone-hiral` and `gcloud config set run/region us-east1` once).
+
+| Alert / situation | Section |
+|---|---|
+| `arp-api: server errors` | [API errors](#api-errors) |
+| `arp-api: slow responses` | [API slow](#api-slow) |
+| `arp-api: deployment failed or rolled back`, or the deploy email | [Deploy failed](#deploy-failed) |
+| `arp-reports: scheduled reports job failed` | [Reports job failed](#reports-job-failed) |
+| Budget email (50 / 90 / 100 % of 50 USD) | [Cost](#cost) |
+| A revision passed its smoke tests but answers wrongly | [Manual rollback](#manual-rollback) |
+| GPU work refused / quota | [GPU quota](#gpu-quota) |
+| Everything set up from scratch, or a step missing | [Re-run the set-up](#re-run-the-set-up) |
+
+Where to look first: the dashboard **NSH ARP: serving (arp-api)** (Cloud Monitoring → Dashboards), then the logs.
+
+```bash
+gcloud run services describe arp-api --format 'value(status.traffic)'   # which revision gets the traffic
+gcloud run revisions list --service arp-api --limit 5                   # newest revisions + their labels
+gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="arp-api" AND severity>=ERROR' --limit 20 --freshness 1h
+```
+
+## API errors
+
+More than 5 responses with status 5xx in 5 minutes.
+
+1. Read the errors (command above). The audit line of each request has `event`, `status` and `request_id`.
+2. **Started right after a deploy?** Roll back to the previous revision ([Manual rollback](#manual-rollback)), then
+   fix the code on a branch. The deploy workflow redeploys when the fix is merged.
+3. **Firestore errors** (`firestore.googleapis.com` in the traceback): check the database exists and the runtime
+   identity still has `roles/datastore.user` (`bash deploy/setup.sh` re-grants it).
+4. **Out of memory** (`Memory limit ... exceeded`): raise `deploy.memory` in `params.yaml` and redeploy.
+5. The incident closes by itself 30 minutes after the errors stop.
+
+## API slow
+
+p95 latency above 10 s for 10 minutes. A single cold start (scale to zero) does not trigger it.
+
+1. Dashboard: is it all endpoints or one? ("Latency by endpoint" uses the API's own `latency_ms`.)
+2. **All, with instances at the maximum (3):** more traffic than expected; raise `deploy.max_instances` or
+   `deploy.concurrency` in `params.yaml` (cost goes up) and redeploy.
+3. **`ask` only:** the SQL engine or the warehouse query is slow; check the audit lines for the slow questions
+   (`jsonPayload.event="ask" AND jsonPayload.latency_ms>10000`). Cached answers return in milliseconds.
+4. **CPU near 100 %:** raise `deploy.cpu` to 2.
+
+## Deploy failed
+
+`deploy/deploy.sh` recorded `failed` (the candidate never got traffic) or `rolled_back` (it got traffic, failed the
+live smoke test, and traffic went back). In both cases **users are on the previous, working revision**.
+
+1. Open the workflow run (Actions → Deploy) or `reports/deploy/deployment.json` in its artifact: `reason` says what
+   failed (`/health` model version, `/predict` answer or latency).
+2. `gcloud run revisions describe <new revision>`, then the logs of that revision, for the cause.
+3. Fix on a branch; label the pull request `deploy-test` to try a full deploy before merging.
+4. The demo of this path: Actions → Deploy → Run workflow → demo failure `live` (records `rolled_back` on purpose).
+
+## Reports job failed
+
+An execution of the Cloud Run job `arp-reports` (scheduled report emails) failed.
+
+```bash
+gcloud run jobs executions list --job arp-reports --limit 5
+gcloud logging read 'resource.type="cloud_run_job" AND resource.labels.job_name="arp-reports"' --limit 30 --freshness 2h
+gcloud run jobs execute arp-reports --wait        # run it again once fixed
+```
+
+- **SMTP login failed:** the password in Secret Manager (`smtp-password`) changed or expired. Add a new version
+  (`gcloud secrets versions add smtp-password --data-file=-`); the next run uses `latest`.
+- **Permission denied on Firestore or the secret:** `bash deploy/setup.sh` re-grants the job identity.
+- **One report fails:** `run-due` keeps going with the others; the failing one has `last_status` set in Firestore.
+- A missed hour is not lost: the next run sends every report whose time has passed since its last run.
+
+## Manual rollback
+
+```bash
+gcloud run revisions list --service arp-api --limit 5    # labels model-version and git-sha say what each serves
+gcloud run services update-traffic arp-api --to-revisions <previous revision>=100
+```
+
+The model rolls back with the revision (it is inside the image). To make the next deploy use an older model,
+roll back the registry's production pointer ([model_registry.md](model_registry.md)) and run the Deploy workflow.
+Then move the reports job to the same image: `bash deploy/reports_job.sh <image of that revision>`.
+
+## Cost
+
+Normal cost is close to zero: scale to zero, at most 3 instances, an hourly job of under a minute, Firestore and
+Cloud Monitoring within their free tiers, the 10 newest images kept.
+
+1. Billing → Reports, grouped by service, for the last 7 days.
+2. **Cloud Run high:** `min_instances` must be 0 (`gcloud run services describe arp-api --format 'value(spec.template.metadata.annotations)'`).
+3. **Artifact Registry high:** the cleanup policy keeps 10 images; `bash deploy/setup.sh` re-applies it.
+4. **A GPU service** (once approved): set its min instances to 0 or delete it after the demo.
+5. The budget only sends emails; it never stops a service.
+
+## GPU quota
+
+Both L4 quota requests were denied and the project-wide `GPUS_ALL_REGIONS` limit is 0 (decision 164;
+[deployment.md](deployment.md#gpu-quota)). Anything that asks for a GPU fails with a quota error until a request
+is approved. Check, then request `GPUS_ALL_REGIONS` = 1 first and the L4 quotas after:
+
+```bash
+gcloud compute project-info describe --format='table(quotas.metric,quotas.limit)' --flatten=quotas | grep GPUS_ALL_REGIONS
+```
+
+## Re-run the set-up
+
+`deploy/setup.sh` creates only what is missing and prints `exists` for the rest; `DRY_RUN=1` shows the changes
+first. Step 12 (observability) can run alone: `bash deploy/observability.sh`. A log-based metric created a moment
+before can take a minute to be usable in an alert policy; the script retries once.
+
+```bash
+DRY_RUN=1 GCP_PROJECT_ID=nsh-capstone-hiral bash deploy/setup.sh
+GCP_PROJECT_ID=nsh-capstone-hiral bash deploy/setup.sh
+```

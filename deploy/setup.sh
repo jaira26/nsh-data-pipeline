@@ -46,13 +46,13 @@ step() { echo; echo "== $*"; }
 
 echo "project=$PROJECT region=$REGION service=$SERVICE repo=$DOCKER_REPOSITORY dry_run=$DRY_RUN"
 
-step "1/11 Enable APIs"
+step "1/12 Enable APIs"
 run gcloud services enable run.googleapis.com artifactregistry.googleapis.com iam.googleapis.com \
     logging.googleapis.com monitoring.googleapis.com billingbudgets.googleapis.com \
     aiplatform.googleapis.com storage.googleapis.com firestore.googleapis.com cloudscheduler.googleapis.com \
     secretmanager.googleapis.com --project "$PROJECT"
 
-step "2/11 Docker repository $DOCKER_REPOSITORY (serving images) + cleanup policy"
+step "2/12 Docker repository $DOCKER_REPOSITORY (serving images) + cleanup policy"
 if exists gcloud artifacts repositories describe "$DOCKER_REPOSITORY" --location "$REGION" --project "$PROJECT"; then
   echo "  exists"
 else
@@ -70,7 +70,7 @@ JSON
 run gcloud artifacts repositories set-cleanup-policies "$DOCKER_REPOSITORY" --location "$REGION" \
     --project "$PROJECT" --policy "$POLICY_FILE" --no-dry-run
 
-step "3/11 Runtime service account $RUN_SA (only Firestore, step 10: the model is inside the image)"
+step "3/12 Runtime service account $RUN_SA (only Firestore, step 10: the model is inside the image)"
 if exists gcloud iam service-accounts describe "$RUN_SA" --project "$PROJECT"; then
   echo "  exists"
 else
@@ -78,7 +78,7 @@ else
       --display-name "Cloud Run runtime: $SERVICE"
 fi
 
-step "4/11 Extra roles for the CI identity $CI_SA (least privilege)"
+step "4/12 Extra roles for the CI identity $CI_SA (least privilege)"
 run gcloud artifacts repositories add-iam-policy-binding "$DOCKER_REPOSITORY" --location "$REGION" \
     --project "$PROJECT" --member "serviceAccount:$CI_SA" --role roles/artifactregistry.writer --quiet
 run gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$CI_SA" \
@@ -88,7 +88,7 @@ run gcloud iam service-accounts add-iam-policy-binding "$RUN_SA" --project "$PRO
 run gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$CI_SA" \
     --role roles/logging.logWriter --condition None --quiet     # deploy records -> Cloud Logging
 
-step "5/11 Cloud Run service $SERVICE (placeholder image until the first deploy)"
+step "5/12 Cloud Run service $SERVICE (placeholder image until the first deploy)"
 if exists gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT"; then
   echo "  exists (each deploy applies the settings from params.yaml)"
 else
@@ -98,7 +98,7 @@ else
       --concurrency "$CONCURRENCY" --timeout "$TIMEOUT_SECONDS" --quiet
 fi
 
-step "6/11 Custom audience \"$SERVICE\" (one CI identity token works for the candidate tag URL and the live URL)"
+step "6/12 Custom audience \"$SERVICE\" (one CI identity token works for the candidate tag URL and the live URL)"
 AUDIENCES="$(gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT" \
     --format 'value(metadata.annotations["run.googleapis.com/custom-audiences"])' 2>/dev/null || true)"
 if [[ "$AUDIENCES" == *"\"$SERVICE\""* ]]; then
@@ -108,7 +108,7 @@ else
       --add-custom-audiences "$SERVICE" --quiet
 fi
 
-step "7/11 Who may call the service (roles/run.invoker)"
+step "7/12 Who may call the service (roles/run.invoker)"
 run gcloud run services add-iam-policy-binding "$SERVICE" --region "$REGION" --project "$PROJECT" \
     --member "serviceAccount:$CI_SA" --role roles/run.invoker --quiet
 if [[ -n "$INVOKERS" ]]; then
@@ -119,7 +119,7 @@ if [[ -n "$INVOKERS" ]]; then
   done
 fi
 
-step "8/11 Budget alert: $BUDGET_USD USD a month for $PROJECT (email at 50 %, 90 %, 100 % and forecast 100 %)"
+step "8/12 Budget alert: $BUDGET_USD USD a month for $PROJECT (email at 50 %, 90 %, 100 % and forecast 100 %)"
 BILLING_ACCOUNT="$(gcloud billing projects describe "$PROJECT" --format 'value(billingAccountName)' 2>/dev/null || true)"
 BILLING_ACCOUNT="${BILLING_ACCOUNT#billingAccounts/}"
 BUDGET_NAME="$PROJECT monthly"
@@ -136,7 +136,7 @@ else
       --threshold-rule percent=1.0,basis=forecasted-spend
 fi
 
-step "9/11 Vertex AI fine-tuning: bucket $VERTEX_BUCKET ($VERTEX_REGION), job identity $FT_SA"
+step "9/12 Vertex AI fine-tuning: bucket $VERTEX_BUCKET ($VERTEX_REGION), job identity $FT_SA"
 if exists gcloud storage buckets describe "$VERTEX_BUCKET" --project "$PROJECT"; then
   echo "  bucket exists"
 else
@@ -169,7 +169,7 @@ for member in "${submitters[@]}"; do
       --role roles/storage.objectAdmin --quiet
 done
 
-step "10/11 Firestore database (saved reports + feedback on Cloud Run) and who may use it"
+step "10/12 Firestore database (saved reports + feedback on Cloud Run) and who may use it"
 if exists gcloud firestore databases describe --database "(default)" --project "$PROJECT"; then
   echo "  database exists"
 else
@@ -188,7 +188,7 @@ for member in "serviceAccount:$RUN_SA" "serviceAccount:$JOB_SA"; do
       --condition None --quiet
 done
 
-step "11/11 Scheduled reports: Cloud Run job $JOB_NAME, started by Cloud Scheduler ($JOB_SCHEDULE UTC)"
+step "11/12 Scheduled reports: Cloud Run job $JOB_NAME, started by Cloud Scheduler ($JOB_SCHEDULE UTC)"
 # The job may read the SMTP password and nothing else in Secret Manager; CI may deploy the job as its identity.
 run gcloud secrets add-iam-policy-binding "$JOB_SMTP_SECRET" --project "$PROJECT" \
     --member "serviceAccount:$JOB_SA" --role roles/secretmanager.secretAccessor --quiet
@@ -221,6 +221,9 @@ else
       --oauth-service-account-email "$SCHEDULER_SA" \
       --description "Re-run and email the saved reports that are due (python -m nsh_pipeline.api.reports run-due)"
 fi
+
+step "12/12 Observability: log-based metrics, email alerts, dashboard (deploy/observability.sh)"
+DRY_RUN="$DRY_RUN" PYTHON="$PY" GCP_PROJECT_ID="$PROJECT" bash "$(dirname "$0")/observability.sh"
 
 echo
 echo "Done. Service URL:"
