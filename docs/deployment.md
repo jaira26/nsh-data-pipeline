@@ -59,6 +59,7 @@ FINETUNERS="user:a@example.com" GCP_PROJECT_ID=... bash deploy/setup.sh   # opti
 | 11 | Cloud Run job `arp-reports` + Cloud Scheduler job `arp-reports` (every hour at :05 UTC) with identity `arp-scheduler` | the job may read only the `smtp-password` secret; the scheduler may only start this job |
 | 12 | Observability (`deploy/observability.sh`): 4 log-based metrics, email channel(s), 7 alert policies, the dashboard | recipients come from the `alert-email-to` secret; no address in the repo |
 | 13 | LLM service: identity `arp-llm-run`, placeholder service `arp-llm` (until the first LLM deploy) with custom audience `arp-llm`, CI may act as `arp-llm-run` | `--no-allow-unauthenticated`; `run.invoker` only for `arp-api-run`, `arp-reports-run` and CI; `arp-llm-run` has no roles |
+| 14 | Reporting app (`deploy/ui_setup.sh`, also runs on its own): identity `arp-ui-run`, placeholder service `arp-ui` with custom audience `arp-ui`, demo-day identity `arp-warmup` | `--no-allow-unauthenticated`; `arp-ui-run` may only call `arp-api`; `arp-warmup` may only call `arp-api` and `arp-ui`; `arp-ui` may be opened by CI, `arp-warmup` and `INVOKERS` only |
 
 The GCP project, Workload Identity Federation and the alert secrets come from phase 2
 ([model_registry.md](model_registry.md), "GCP setup").
@@ -244,6 +245,57 @@ python -m nsh_pipeline.deploy.stage --out build/serve                          #
 LLM_MODEL_DIR=models/llm/<run> docker compose -f docker-compose.llm.yaml up --build   # API :8080, Ollama :11434
 ```
 
+## The reporting app `arp-ui`: `deploy/ui_deploy.sh`
+
+Het's Streamlit app (`src/nsh_pipeline/ui`, [app.md](app.md)) runs as the private Cloud Run service `arp-ui`
+(decision 191). It uses the **same image as the live `arp-api` revision**, started with `streamlit run`, so the app
+never runs other code than the API. It calls the private API with a Google ID token from its own identity
+`arp-ui-run` (`ARP_API_URL`, `ARP_API_AUTH=google`, `ARP_API_AUDIENCE=arp-api`); that identity may call `arp-api`
+and nothing else. Settings: `params.yaml -> deploy.ui` (1 vCPU, 2 GiB, min 0 / max 2, session affinity, 1-hour
+request timeout for the websocket).
+
+The Deploy workflow runs it after `deploy/deploy.sh` (until `deploy/ui_setup.sh` has created the service it only
+warns). Locally: `GCP_PROJECT_ID=nsh-capstone-hiral bash deploy/ui_deploy.sh [image]`.
+
+| Step | What happens |
+|---|---|
+| 1 inputs | image (argument, else the live API revision's), the API URL, what `arp-ui` serves now |
+| 2 skip | already serving this image for this API URL → `skipped` (`FORCE=1` deploys anyway) |
+| 3 candidate | new revision with **no traffic**, tag `candidate`, private |
+| 4 smoke | `/_stcore/health` is `ok`, the page is served, then **the app asks demo question 1**: the app's own code (Streamlit's AppTest) runs against the live API, types `deploy.demo.questions[0]` into the ask box and presses Generate; the answer must be `ok` with rows (`nsh_pipeline.deploy.ui_smoke`). Fail → traffic never moved, `failed`, email |
+| 5 promote | 100 % to the new revision, the same smoke test on the live URL; fail → back to the previous revision, `rolled_back`, email |
+| 6 record | `reports/deploy/ui_deployment.json` (run artifact) + Cloud Logging `arp-deployments` (`service: arp-ui`), so the "deployment failed or rolled back" alert covers the app too |
+
+**Open the app** (anyone with `run.invoker` on `arp-ui`; no password, your own Google login):
+
+```bash
+gcloud run services proxy arp-ui --region us-east1 --project nsh-capstone-hiral
+```
+
+then <http://localhost:8080>. **Plan B** if Cloud Run is down: `streamlit run src/nsh_pipeline/ui/app.py` on a
+laptop starts the app with its own local API (golden engine, no cloud at all); with `ARP_API_URL=<arp-api URL>
+ARP_API_AUTH=google` it uses the cloud API with your gcloud login instead.
+
+## Demo day: `deploy/demo_day.sh`
+
+```bash
+GCP_PROJECT_ID=nsh-capstone-hiral bash deploy/demo_day.sh on        # the day before / the morning of the demo
+bash deploy/demo_day.sh status
+bash deploy/demo_day.sh rollback arp-api                            # only if the live version misbehaves
+bash deploy/demo_day.sh off                                         # after the demo
+```
+
+| `on` does | Why |
+|---|---|
+| min instances 1 on `arp-api`, `arp-llm`, `arp-ui` (service-level `--min`: no new revision, traffic unchanged) | no cold start in front of the audience |
+| Cloud Scheduler jobs `arp-warmup-ui` (the app's health) and `arp-warmup-q1..q7` (`POST /ask` with each demo question), every 5 minutes as `arp-warmup` | the API caches `ok` answers for an hour; the pings keep the 7 demo answers cached (milliseconds instead of 13–75 s on the CPU model) |
+| pre-fill: asks the 7 demo questions now and prints status and time for each | the cache is warm before the first visitor; a question that is not `ok` is swapped in `params.yaml -> deploy.demo.questions` |
+| tags each service's previous good revision `previous` (from the deployment records in `arp-deployments`) | rollback is one command; for `arp-api` the previous revision is the golden-engine one (fast, exact answers) |
+
+`off` removes the service-level min instances (back to the revisions' own 0) and deletes the warm-up jobs; one CPU
+instance of `arp-llm` left on costs a few dollars a day. The 7 demo questions are `params.yaml ->
+deploy.demo.questions`; question 1 is also the app's deploy smoke test.
+
 ## Observability
 
 Created by `deploy/setup.sh` step 12 (`deploy/observability.sh`, definitions in `deploy/monitoring/`). What to do
@@ -334,4 +386,5 @@ only its bucket and write logs.
   call through IAP.
 - **Register the fine-tuned 1.5B model** (LLM fine-tune and register, `source=upload`) once its export is in the
   uploads folder; a promotion starts LLM deploy with `switch_api`.
-- **The web app build in the image**, once Het and Jairaj choose Streamlit or React.
+- **The React app** (`app/web/`, Jairaghavendra), if it replaces the Streamlit app: build it in the image and serve
+  `app/web/dist` from the API (one service); `deploy/ui_deploy.sh` and the demo-day script stay as they are until then.

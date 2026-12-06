@@ -155,9 +155,20 @@ REGISTRY_BACKEND=gcp GCP_PROJECT_ID=nsh-capstone-hiral python -m nsh_pipeline.re
 **LLM deployment failed or rolled back.** The email and `reports/deploy/llm_deployment.json` (run artifact) say
 which step failed; traffic is already back on the previous revision. Re-run Actions → LLM deploy after the fix.
 
-**Demo day.** The day before: `gcloud run services update arp-llm --min-instances 1` (and the same for `arp-api`)
-so nobody waits for a cold start, ask each demo question once to warm the model, and set both back to 0 after the
-demo (one CPU instance left on costs a few dollars a day).
+**Demo day** ([deployment.md](deployment.md#demo-day-deploydemo_daysh)). The day before:
+`GCP_PROJECT_ID=nsh-capstone-hiral bash deploy/demo_day.sh on` (min instances 1 on `arp-api`, `arp-llm`, `arp-ui`;
+warm-up every 5 minutes; the 7 demo answers cached; previous revisions tagged). Read its pre-fill lines: every demo
+question must say `ok`, otherwise swap it in `params.yaml -> deploy.demo.questions` and run `on` again. Open the app
+once through `gcloud run services proxy arp-ui --region us-east1` and click two demo questions. During the demo, if
+the live version misbehaves: `bash deploy/demo_day.sh rollback arp-api` (or `arp-llm`, `arp-ui`); if Cloud Run is
+down, plan B is `streamlit run src/nsh_pipeline/ui/app.py` on a laptop (local API, golden engine). After the demo:
+`bash deploy/demo_day.sh off` (one CPU instance left on costs a few dollars a day).
+
+**App deployment failed or rolled back** (`arp-ui`). `reports/deploy/ui_deployment.json` (run artifact) has the
+smoke result: `app_health` / `app_page` failing means the container did not start (Cloud Run logs of `arp-ui`:
+a missing `.streamlit` or a crash on import); `ask_in_app` failing with HTTP 401/403 means `arp-ui-run` lost
+`run.invoker` on `arp-api` (run `bash deploy/ui_setup.sh`); with `status failed` the API itself could not answer
+demo question 1 (see "LLM service" above). Traffic is already on the previous revision.
 
 ## Cost
 
@@ -167,7 +178,8 @@ Cloud Monitoring within their free tiers, the 10 newest images kept.
 1. Billing → Reports, grouped by service, for the last 7 days.
 2. **Cloud Run high:** `min_instances` must be 0 (`gcloud run services describe arp-api --format 'value(spec.template.metadata.annotations)'`).
 3. **Artifact Registry high:** the cleanup policy keeps 10 images; `bash deploy/setup.sh` re-applies it.
-4. **`arp-llm`:** min instances must be 0 except on demo day; a GPU service (once approved) the same.
+4. **`arp-llm`, `arp-ui`:** min instances must be 0 except on demo day (`bash deploy/demo_day.sh status`; `off`
+   removes them and the warm-up jobs); a GPU service (once approved) the same.
 5. The budget only sends emails; it never stops a service.
 
 ## GPU quota

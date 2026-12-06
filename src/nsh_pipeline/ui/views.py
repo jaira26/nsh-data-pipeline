@@ -28,7 +28,7 @@ from nsh_pipeline.api.presentation import label
 from nsh_pipeline.api.provenance import PIPELINE
 from nsh_pipeline.ui import theme
 from nsh_pipeline.ui import widgets as w
-from nsh_pipeline.ui.client import IAP_HEADER, ApiClient, ApiError, start_local_api
+from nsh_pipeline.ui.client import IAP_HEADER, ApiClient, ApiError, start_local_api, token_from_env
 from nsh_pipeline.ui.compose import compose, narrative, title_of
 from nsh_pipeline.ui.export import to_csv, to_excel
 
@@ -59,7 +59,8 @@ def get_client() -> ApiClient:
     """The session's API client: ARP_API_URL on Cloud Run, else an API started in this process."""
     if "api_client" not in st.session_state:  # pragma: no cover - tests inject their own client
         url = os.environ.get("ARP_API_URL") or _local_api(os.environ.get("ARP_PARAMS", "params.yaml"))
-        st.session_state.api_client = ApiClient(url, identity=st.context.headers.get(IAP_HEADER))
+        token = token_from_env() if os.environ.get("ARP_API_URL") else None   # the private API on Cloud Run
+        st.session_state.api_client = ApiClient(url, identity=st.context.headers.get(IAP_HEADER), token=token)
     return st.session_state.api_client
 
 
