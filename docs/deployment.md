@@ -2,7 +2,7 @@
 
 Owner: Hiral Hitesh Rana · Deployment guidelines §2, §3.1–3.3, §6.1–6.2, §6.4 · final task assigner §5 (person 5)
 Settings: `params.yaml → deploy` · Code: `deploy/setup.sh`, `deploy/deploy.sh`, `src/nsh_pipeline/deploy/`,
-`Dockerfile.serve`, `.github/workflows/deploy.yml` · Decisions: rows 156–167 in [decisions.md](decisions.md)
+`Dockerfile.serve`, `.github/workflows/deploy.yml` · Decisions: rows 156–169 in [decisions.md](decisions.md)
 
 The Ask API (`arp-api`: `/predict`, `/health`, `/metrics`, `/ask`, …) runs on Cloud Run with the registry's
 production denial model inside the image. A promoted model or a serving-code change on `main` goes live with no
@@ -57,6 +57,7 @@ FINETUNERS="user:a@example.com" GCP_PROJECT_ID=... bash deploy/setup.sh   # opti
 | 9 | Vertex AI fine-tuning: bucket `gs://nsh-capstone-hiral-vertex` (us-central1) and job identity `nsh-finetune`; CI (+ `FINETUNERS`) may submit jobs | the job may use its bucket and write logs, nothing else; submitters may act as `nsh-finetune` only |
 | 10 | Firestore database `(default)` (Native, us-east1); job identity `arp-reports-run` | `datastore.user` for `arp-api-run` and `arp-reports-run` only |
 | 11 | Cloud Run job `arp-reports` + Cloud Scheduler job `arp-reports` (every hour at :05 UTC) with identity `arp-scheduler` | the job may read only the `smtp-password` secret; the scheduler may only start this job |
+| 12 | Observability (`deploy/observability.sh`): 3 log-based metrics, email channel(s), 4 alert policies, the dashboard | recipients come from the `alert-email-to` secret; no address in the repo |
 
 The GCP project, Workload Identity Federation and the alert secrets come from phase 2
 ([model_registry.md](model_registry.md), "GCP setup").
@@ -145,6 +146,30 @@ gcloud run jobs execute arp-reports --region us-east1 --wait          # run the 
 gcloud run jobs executions list --job arp-reports --region us-east1  # past runs
 gcloud scheduler jobs describe arp-reports --location us-east1       # schedule and last attempt
 ```
+
+## Observability
+
+Created by `deploy/setup.sh` step 12 (`deploy/observability.sh`, definitions in `deploy/monitoring/`). What to do
+when an alert fires: [runbooks.md](runbooks.md).
+
+| Signal | Source |
+|---|---|
+| Requests, status classes, latency p50 / p95 / p99, instances, CPU, memory, billable time | Cloud Run's built-in metrics |
+| Requests by endpoint + status + role, latency by endpoint, feedback up / down | log-based metrics `arp_api_events` and `arp_api_latency_ms` from the API's audit lines (one JSON line per request) |
+| Deployments by status | log-based metric `arp_deployments` from the deploy records (log `arp-deployments`) |
+| Scheduled reports job runs by result | Cloud Run job metrics |
+| Traces | Cloud Run's request logs carry the trace id; every audit line has the API's `request_id` |
+
+| Alert | Fires when | Runbook |
+|---|---|---|
+| `arp-api: server errors` | more than 5 responses with 5xx in 5 minutes | [API errors](runbooks.md#api-errors) |
+| `arp-api: slow responses` | p95 latency above 10 s for 10 minutes | [API slow](runbooks.md#api-slow) |
+| `arp-api: deployment failed or rolled back` | the deploy record says `failed` or `rolled_back` | [Deploy failed](runbooks.md#deploy-failed) |
+| `arp-reports: scheduled reports job failed` | a job execution failed | [Reports job failed](runbooks.md#reports-job-failed) |
+
+Alerts go by email to the addresses in the Secret Manager secret `alert-email-to` (the same recipients as the
+pipeline alerts); the budget alert goes to the billing admins. LLM token counts and GPU utilisation join the
+dashboard with the `arp-llm` service, once a GPU is approved (decision 164).
 
 ## GPU quota
 
