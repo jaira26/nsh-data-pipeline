@@ -15,7 +15,8 @@ Checks (task assigner 1.4; details in monitoring/llm_checks.py):
                     sits next to decision.json;
                     if Evidently fails, data_drift.evidently_report is "unavailable" with the reason
     schema_drift    governed views vs the semantic layer; any difference retrains when schema_drift_retrains
-    question_drift  the month's question log (--questions-log, else a seeded sample of the golden questions) vs
+    question_drift  the month's question log (--questions-log, else a seeded sample of the golden questions,
+                    proportional to their domains) vs
                     the golden mix: retrain when JS distance > max_js_distance or uncovered share > max_uncovered_share
 Scenarios (params.yaml -> stream.scenarios, monitoring/scenarios.py) change the month, never the warehouse.
 Exit code 0 when decision.json is written (retrain true is a result, not an error), 2 when the run cannot start.
@@ -241,11 +242,13 @@ def run_monitoring(params: dict, period: str, scenario: str | None = None, out_d
     reference = [q["question"] for q in all_questions]
     month = (_read_jsonl_questions(questions_log) if questions_log else
              month_questions(reference, period, sample_size=int(llm["question_drift"]["sample_size"]),
-                             seed=int(settings.get("seed", 42)), settings=scenario_cfg))
+                             seed=int(settings.get("seed", 42)), settings=scenario_cfg,
+                             domains=[q["domain"] for q in all_questions]))
     questions = llm_checks.question_drift(month, reference, llm_checks.DomainMatcher(layer),
                                           max_js=float(llm["question_drift"]["max_js_distance"]),
                                           max_uncovered=float(llm["question_drift"]["max_uncovered_share"]))
-    questions["source"] = str(questions_log) if questions_log else "seeded sample of the golden questions"
+    questions["source"] = (str(questions_log) if questions_log else
+                           "seeded sample of the golden questions, proportional to their domains")
 
     decision = empty_llm_decision(period, model_name, scenario, status="ok")
     decision.update(facts)
