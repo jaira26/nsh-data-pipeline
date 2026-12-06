@@ -51,11 +51,11 @@ revision_field() {  # revision_field <revision> <python expression on the revisi
     | "$PY" -c "import json, sys; r = json.load(sys.stdin); print($2)" 2>/dev/null || true
 }
 
-IMAGE="" NEW_REVISION="" PREVIOUS_REVISION="" LIVE_URL="" API_URL=""
+IMAGE="" GIT_SHA="" NEW_REVISION="" PREVIOUS_REVISION="" LIVE_URL="" API_URL=""
 record() {  # record <status> [smoke json] [reason]
   local status="$1" smoke="${2:-}" reason="${3:-}" line severity=INFO
   line="$(STATUS="$status" SMOKE="$smoke" REASON="$reason" IMAGE="$IMAGE" REVISION="$NEW_REVISION" \
-      PREVIOUS="$PREVIOUS_REVISION" URL="$LIVE_URL" API_URL="$API_URL" SERVICE="$UI_SERVICE" REGION="$REGION" \
+      PREVIOUS="$PREVIOUS_REVISION" URL="$LIVE_URL" GIT_SHA="$GIT_SHA" API_URL="$API_URL" SERVICE="$UI_SERVICE" REGION="$REGION" \
       OUT="$UI_RECORD_FILE" "$PY" - <<'PYEOF'
 import json, os
 from datetime import datetime, timezone
@@ -63,7 +63,7 @@ from pathlib import Path
 e = os.environ
 smoke = json.loads(Path(e["SMOKE"]).read_text()) if e["SMOKE"] and Path(e["SMOKE"]).exists() else None
 record = {"event": "deployment", "service": e["SERVICE"], "region": e["REGION"], "status": e["STATUS"],
-          "image": e["IMAGE"], "git_sha": e["IMAGE"].rsplit("-", 1)[-1] if e["IMAGE"] else None,
+          "image": e["IMAGE"], "git_sha": e["GIT_SHA"] or None,
           "revision": e["REVISION"], "previous_revision": e["PREVIOUS"], "url": e["URL"], "api_url": e["API_URL"],
           "reason": e["REASON"] or (smoke or {}).get("reason"), "smoke": smoke,
           "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
@@ -98,11 +98,22 @@ if ! service_json "$UI_SERVICE" >/dev/null 2>&1; then
 fi
 API_URL="$(service_json "$API_SERVICE" | "$PY" -c "import json, sys; print(json.load(sys.stdin)['status']['url'])")"
 API_REVISION="$(serving_revision "$API_SERVICE")"
-IMAGE="${1:-$(revision_field "$API_REVISION" "r['spec']['containers'][0]['image']")}"
+# Cloud Run stores the API's image by digest (arp-api@sha256:...), so the commit comes from the git-sha label that
+# deploy/deploy.sh sets on every revision; an image given as an argument carries it in its tag (<model>-<sha>).
+if [[ -n "${1:-}" ]]; then
+  IMAGE="$1"
+  TAG="${IMAGE##*:}"; [[ "$IMAGE" == *@* ]] && TAG=""
+  GIT_SHA="${TAG##*-}"
+else
+  IMAGE="$(revision_field "$API_REVISION" "r['spec']['containers'][0]['image']")"
+  GIT_SHA="$(revision_field "$API_REVISION" "r['metadata'].get('labels', {}).get('git-sha', '')")"
+fi
 test -n "$IMAGE" || { echo "::error::no image given and none found on $API_REVISION"; exit 1; }
+GIT_SHA="$(echo "${GIT_SHA:-}" | tr -cd 'a-z0-9' | cut -c1-7)"
+GIT_SHA="${GIT_SHA:-unknown}"
 LIVE_URL="$(service_json "$UI_SERVICE" | "$PY" -c "import json, sys; print(json.load(sys.stdin)['status']['url'])")"
 PREVIOUS_REVISION="$(serving_revision "$UI_SERVICE")"
-echo "  image   $IMAGE"
+echo "  image   $IMAGE (git $GIT_SHA)"
 echo "  API     $API_URL ($API_REVISION)"
 echo "  app     $LIVE_URL serving $PREVIOUS_REVISION"
 
@@ -117,8 +128,7 @@ fi
 echo "  no (live image: ${LIVE_IMAGE:-none})"
 
 step "3/6 New revision with no traffic (tag: candidate)"
-SHA="${IMAGE##*-}"
-SUFFIX="${SHA:0:7}-$(date -u +%H%M%S)"
+SUFFIX="${GIT_SHA}-$(date -u +%H%M%S)"   # revision names: lowercase letters, digits and hyphens only
 NEW_REVISION="${UI_SERVICE}-${SUFFIX}"
 if ! gcloud run deploy "$UI_SERVICE" --image "$IMAGE" --region "$REGION" --project "$PROJECT" \
     --service-account "$UI_SA" --no-traffic --tag candidate --revision-suffix "$SUFFIX" \
@@ -128,7 +138,7 @@ if ! gcloud run deploy "$UI_SERVICE" --image "$IMAGE" --region "$REGION" --proje
     --max-instances "$UI_MAX_INSTANCES" --concurrency "$UI_CONCURRENCY" --timeout "$UI_TIMEOUT_SECONDS" \
     --session-affinity \
     --set-env-vars "ARP_API_URL=${API_URL},ARP_API_AUTH=google,ARP_API_AUDIENCE=${UI_API_AUDIENCE}" \
-    --labels "git-sha=${SHA}" --quiet; then
+    --labels "git-sha=${GIT_SHA}" --quiet; then
   record failed "" "revision $NEW_REVISION did not start (see Cloud Run logs)"
   exit 1
 fi
