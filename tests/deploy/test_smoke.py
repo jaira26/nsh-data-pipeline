@@ -54,3 +54,24 @@ def test_predict_errors_and_slow_answers_fail():
     http, _ = fake_http([(200, HEALTHY, 50), (200, PREDICTED, 9000)])
     result = smoke_test("https://x", VERSION, max_latency_ms=3000, http=http, sleep=lambda s: None)
     assert not result["passed"] and not result["checks"]["latency"]
+
+
+QUESTION = "What was the medical loss ratio by state for the first half of 2025?"
+
+
+def test_ask_answers_a_golden_question():
+    http, calls = fake_http([(200, HEALTHY, 50), (200, PREDICTED, 80), (200, {"status": "ok", "row_count": 12}, 400)])
+    result = smoke_test("https://x", VERSION, http=http, sleep=lambda s: None, ask_question=QUESTION)
+    assert result["passed"] and result["checks"]["ask"] and result["ask_latency_ms"] == 400
+    assert calls[2][:3] == ("POST", "https://x/ask", {"question": QUESTION})
+
+
+def test_a_refused_ask_fails_the_smoke_test():
+    """The image without the semantic layer refused every question: the guard knew no governed views."""
+    refused = {"status": "refused", "row_count": 0, "reasons": ["Only governed views from the semantic layer ..."]}
+    http, _ = fake_http([(200, HEALTHY, 50), (200, PREDICTED, 80), (200, refused, 400)])
+    result = smoke_test("https://x", VERSION, http=http, sleep=lambda s: None, ask_question=QUESTION)
+    assert not result["passed"] and "governed views" in result["reasons"][0]
+
+    http, _ = fake_http([(200, HEALTHY, 50), (200, PREDICTED, 80), OSError("reset")])
+    assert not smoke_test("https://x", VERSION, http=http, sleep=lambda s: None, ask_question=QUESTION)["passed"]

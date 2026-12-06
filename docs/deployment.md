@@ -2,7 +2,7 @@
 
 Owner: Hiral Hitesh Rana · Deployment guidelines §2, §3.1–3.3, §6.1–6.2, §6.4 · final task assigner §5 (person 5)
 Settings: `params.yaml → deploy` · Code: `deploy/setup.sh`, `deploy/deploy.sh`, `src/nsh_pipeline/deploy/`,
-`Dockerfile.serve`, `.github/workflows/deploy.yml` · Decisions: rows 156–170 in [decisions.md](decisions.md)
+`Dockerfile.serve`, `.github/workflows/deploy.yml` · Decisions: rows 156–171 in [decisions.md](decisions.md)
 
 The Ask API (`arp-api`: `/predict`, `/health`, `/metrics`, `/ask`, …) runs on Cloud Run with the registry's
 production denial model inside the image. A promoted model or a serving-code change on `main` goes live with no
@@ -72,7 +72,7 @@ The same script runs on a laptop (your gcloud login) and in GitHub Actions (keyl
 | 2 skip | Read the serving revision's labels; if it already serves this model + commit, record `skipped` and stop (`FORCE=1` deploys anyway) | — |
 | 3 build | `Dockerfile.serve` for linux/amd64, push to `nsh-docker` | stop, nothing changed |
 | 4 candidate | New revision with **no traffic**, reachable only at its `candidate` tag URL | record `failed`, alert |
-| 5 smoke | `nsh_pipeline.deploy.smoke` on the candidate: `/health` reports the expected model version, `/predict` answers a sample swipe within 3 s (5 retries) | record `failed`, alert; traffic never moved |
+| 5 smoke | `nsh_pipeline.deploy.smoke` on the candidate: `/health` reports the expected model version, `/predict` answers a sample swipe within 3 s (5 retries), `/ask` answers a golden question (`deploy.smoke_test.ask_question`) with rows | record `failed`, alert; traffic never moved |
 | 6 promote | 100 % of traffic to the new revision, smoke test the live URL | traffic back to the previous revision, record `rolled_back`, alert |
 | 7 record | `reports/deploy/deployment.json` (latest) + `history.jsonl` (all), one JSON line to Cloud Logging (log `arp-deployments`, severity ERROR for failed / rolled back), the GitHub run summary | — |
 

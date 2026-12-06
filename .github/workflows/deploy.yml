@@ -22,6 +22,7 @@ on:
     paths: &serving_paths
       - "src/**"                      # the image holds all of src/, so any code change is a new image
       - "evals/**"
+      - "semantic_layer/**"            # governed views the guard allows; copied into the image
       - "params.yaml"
       - "pyproject.toml"
       - "requirements.txt"

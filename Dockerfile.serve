@@ -30,9 +30,11 @@ RUN python -c "import tomllib; print('\n'.join(tomllib.load(open('pyproject.toml
 
 # 2. Our code, settings and golden questions.
 COPY src ./src
-RUN pip install --no-deps .
+# Editable install: the package resolves repo-root folders (semantic_layer/) next to src/, as in the repository.
+RUN pip install --no-deps -e .
 COPY params.yaml ./
 COPY evals ./evals
+COPY semantic_layer ./semantic_layer
 
 # 3. The staged production model (+ warehouse): changes with every promotion, so it comes last.
 COPY build/serve/ ./

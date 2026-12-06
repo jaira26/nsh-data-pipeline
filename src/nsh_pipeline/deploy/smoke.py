@@ -1,4 +1,5 @@
-"""Smoke test a deployed revision: /health names the expected model and /predict scores one known swipe.
+"""Smoke test a deployed revision: /health names the expected model, /predict scores one known swipe, and /ask
+answers one golden question from the warehouse (deploy.smoke_test.ask_question).
 
     ID_TOKEN=$(gcloud auth print-identity-token) python -m nsh_pipeline.deploy.smoke \
         --url https://candidate---arp-api-....run.app --expect-version v20261204-182504-fa01231 --out smoke.json
@@ -45,7 +46,8 @@ def http_json(method: str, url: str, body: dict | None = None, token: str | None
 
 
 def smoke_test(url: str, expected_version: str, *, token: str | None = None, retries: int = 5,
-               max_latency_ms: float = 3000, wait_seconds: float = 3, http=http_json, sleep=time.sleep) -> dict:
+               max_latency_ms: float = 3000, wait_seconds: float = 3, http=http_json, sleep=time.sleep,
+               ask_question: str | None = None) -> dict:
     """Run the checks; return {"passed", "checks", "reasons", ...}. Never raises."""
     url = url.rstrip("/")
     checks, reasons = {}, []
@@ -87,8 +89,21 @@ def smoke_test(url: str, expected_version: str, *, token: str | None = None, ret
     if latency is not None and not checks["latency"]:
         reasons.append(f"/predict took {latency} ms > {max_latency_ms} ms")
 
+    ask_latency = None
+    if ask_question:  # the semantic layer, the guard and the warehouse are all in the image and agree
+        try:
+            status, body, ask_latency = http("POST", f"{url}/ask", {"question": ask_question}, token)
+            answer = body or {}
+            checks["ask"] = status == 200 and answer.get("status") == "ok" and answer.get("row_count", 0) > 0
+            if not checks["ask"]:
+                reasons.append(f"/ask answered {status}: status {answer.get('status')!r}, "
+                               f"reasons {answer.get('reasons')}")
+        except OSError as error:
+            checks["ask"] = False
+            reasons.append(f"/ask unreachable: {error}")
+
     return {"url": url, "expected_version": expected_version, "passed": all(checks.values()),
-            "checks": checks, "reasons": reasons, "predict_latency_ms": latency}
+            "checks": checks, "reasons": reasons, "predict_latency_ms": latency, "ask_latency_ms": ask_latency}
 
 
 def main(argv=None) -> int:
@@ -100,7 +115,8 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     settings = (load_params(args.params).get("deploy") or {}).get("smoke_test") or {}
     result = smoke_test(args.url, args.expect_version, token=os.environ.get("ID_TOKEN"),
-                        retries=settings.get("retries", 5), max_latency_ms=settings.get("max_latency_ms", 3000))
+                        retries=settings.get("retries", 5), max_latency_ms=settings.get("max_latency_ms", 3000),
+                        ask_question=settings.get("ask_question"))
     text = json.dumps(result, indent=2)
     if args.out:
         Path(args.out).write_text(text + "\n", encoding="utf-8")
