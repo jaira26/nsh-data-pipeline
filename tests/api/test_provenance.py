@@ -190,3 +190,31 @@ def test_the_user_switch_is_ignored_behind_iap():
     settings = {**DEFAULTS, "users": USERS, "trust_iap_header": True}
     me = TestClient(create_app(settings, FakeEngine())).get("/whoami", headers=signed_in).json()
     assert me["role"] == "internal" and me["switchable_users"] == []
+
+
+class _GuardDictEngine:
+    """Returns a refusal carrying a given guard dict (Raj's guard, or the nl2sql.safety fallback)."""
+    name, data_version = "stub", "d"
+
+    def __init__(self, guard):
+        self.guard = guard
+
+    def ask(self, question, user, *, history=None):
+        from nsh_pipeline.api.engine import EngineAnswer
+        return EngineAnswer(question=question, status="refused", reasons=list(self.guard["reasons"]),
+                            guard=self.guard)
+
+
+@pytest.mark.parametrize("guard, expected", [
+    ({"verdict": "block", "reasons": ["The query names a client outside this user's scope. Found: x."],
+      "notes": [], "rule_ids": ["GUARD-TENANT-003"], "suppressed_rows": 0, "source": "nsh_pipeline.guard",
+      "plain_reasons": ["That client is outside the clients you are allowed to see."]},
+     ["That client is outside the clients you are allowed to see."]),
+    ({"verdict": "block", "reasons": ["asks for SSNs"], "tables": [], "source": "nl2sql.safety"}, []),
+])
+def test_ask_response_carries_plain_reasons_when_the_guard_sends_them(guard, expected):
+    """Additive contract change: plain_reasons next to the unchanged reasons and checks."""
+    settings = {**DEFAULTS, "users": USERS}
+    body = TestClient(create_app(settings, _GuardDictEngine(guard))).post("/ask", json={"question": "q"}).json()
+    assert body["status"] == "refused" and body["plain_reasons"] == expected
+    assert body["reasons"] == guard["reasons"] and body["checks"]

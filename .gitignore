@@ -262,3 +262,7 @@ reports/llm_validation/
 
 # Retraining loop runtime state (outcomes, history): attached to PRs / runs, not committed
 reports/retraining/
+
+# Local full-scale build for app evidence (section 12) and app screenshots: never committed
+data/full/
+reports/screenshots/

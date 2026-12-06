@@ -101,3 +101,17 @@ def test_golden_sql_matches_its_own_plan(questions_path, layer):
     questions = [json.loads(line) for line in open(questions_path)]
     matched = sum(not plan_differences(extract_plan(q["golden_sql"], layer), q["golden_plan"]) for q in questions)
     assert matched / len(questions) >= 0.85
+
+
+def test_plain_reasons_flow_through_from_guarded(warehouse_path, layer, guard):
+    """Raj's plain_reasons ride along in the guard dict; main's keys are unchanged. A request for an identifier
+    such as ssn is refused without a repair (GUARD-PHI-001 is not repairable)."""
+    from nsh_pipeline.guard import rules
+    engine, llm = make(warehouse_path, layer, guard, [sql_reply("SELECT ssn FROM members_view")] * 2)
+    answer = engine.ask("member SSNs", INTERNAL)
+    assert answer.status == "refused" and len(llm.calls) == 1
+    assert set(answer.guard) == {"verdict", "reasons", "notes", "rule_ids", "suppressed_rows", "source",
+                                 "plain_reasons"}
+    assert answer.guard["verdict"] == "block" and rules.plain("GUARD-PHI-001") in answer.guard["plain_reasons"]
+    ok, _ = make(warehouse_path, layer, guard, [sql_reply(DENIAL_SQL)])
+    assert ok.ask("denial rate", INTERNAL).guard["plain_reasons"] == [rules.plain("GUARD-LIMIT-001")]

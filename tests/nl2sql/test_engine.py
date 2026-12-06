@@ -156,3 +156,10 @@ def test_cli(argv, warehouse_path, monkeypatch, capsys, tmp_path):
     answer = ask.main([*argv, "--params", str(params)])
     out = capsys.readouterr().out
     assert answer.status == "ok" and ("service_category" in out)
+
+
+def test_builtin_check_guard_dict_is_unchanged(warehouse_path, layer):
+    """Without Raj's guard the engine's own check (nl2sql.safety) sends its dict as before: no plain_reasons."""
+    engine, _ = make_engine(warehouse_path, layer, [sql_reply("SELECT member_id, amount_usd FROM swipes_view")])
+    answer = engine.ask("list member ids", INTERNAL)
+    assert answer.guard["source"] == "nl2sql.safety" and "plain_reasons" not in answer.guard

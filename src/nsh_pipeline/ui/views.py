@@ -431,6 +431,11 @@ def pipeline_html(answer: dict, me: dict, composed: dict | None) -> str:
             + theme.steps(steps) + theme.trace(rows, answer.get("sql"), comment, checks))
 
 
+def refusal_reasons(answer: dict) -> list[str]:
+    """Why a question was refused, for people: the guard's plain_reasons, else the engine's reasons."""
+    return list(answer.get("plain_reasons") or answer.get("reasons") or [])
+
+
 def report_card(answer: dict, me: dict, composed: dict) -> None:
     status, rid = answer.get("status"), answer.get("request_id", "x")
     if status == "clarify":
@@ -444,7 +449,7 @@ def report_card(answer: dict, me: dict, composed: dict) -> None:
         return
     if status == "refused":
         st.html(theme.status_card("This question can't be answered here",
-                                  answer.get("reasons") or ["The request was refused."]))
+                                  refusal_reasons(answer) or ["The request was refused."]))
         return
     if status != "ok":
         st.html(theme.status_card("Something went wrong answering this", [answer.get("error") or "Unknown error."]))
@@ -554,7 +559,8 @@ def _hazards(answer: dict | None) -> str:
         return ""
     out = []
     if answer.get("status") == "refused":
-        out.append(theme.hazard("<b>Blocked.</b> " + theme._e("; ".join(answer.get("reasons") or [])
+        joiner = " " if answer.get("plain_reasons") else "; "    # plain sentences end with a full stop
+        out.append(theme.hazard("<b>Blocked.</b> " + theme._e(joiner.join(refusal_reasons(answer))
                                                            or "The validator refused this query."), "crit"))
     notes = list(answer.get("notes") or [])
     if answer.get("suppressed_rows"):

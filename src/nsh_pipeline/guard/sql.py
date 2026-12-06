@@ -215,6 +215,39 @@ def _qualify(tree, layer, dialect):
         return None, [("GUARD-COL-001", str(err).split(". Line")[0])]
 
 
+def _tokens(name: str) -> tuple[str, ...]:
+    return tuple(t for t in re.split(r"[^a-z0-9]+", name.lower()) if t)
+
+
+def _names_identifier(column: str, identifiers: list[tuple[str, ...]]) -> bool:
+    """True when the column's name is an identifier name or contains one as whole underscore-separated tokens
+    (member_ssn has ssn; member_date_of_birth has date_of_birth). Never a substring: client_name has no
+    identifier in it, because first_name / member_name need both tokens."""
+    tokens = _tokens(column)
+    return any(tokens[i:i + len(ident)] == ident for ident in identifiers for i in range(len(tokens)))
+
+
+def _personal_identifiers(tree, layer, settings) -> list[tuple[str, str]]:
+    """GUARD-PHI-001 for unknown columns named like direct identifiers (params.yaml -> guard.phi_identifier_names).
+
+    Called only when the query already fails the column check (GUARD-COL-001), and it looks only at columns no
+    governed view has and no alias in the query defines: the warehouse never loads names, SSNs, dates of birth and
+    the like, so asking for one fails as an unknown column, and this adds why. A real column is never refused here.
+    """
+    identifiers = [_tokens(n) for n in settings.get("phi_identifier_names") or () if _tokens(n)]
+    if not identifiers:
+        return []
+    known = {c.name.lower() for v in layer.views() for c in layer.columns(v)}
+    known |= {a.alias.lower() for a in tree.find_all(exp.Alias) if a.alias}
+    known |= {c.alias_or_name.lower() for c in tree.find_all(exp.CTE)}
+    asked = sorted({c.name for c in tree.find_all(exp.Column)
+                    if c.name and c.name.lower() not in known and _names_identifier(c.name, identifiers)})
+    if not asked:
+        return []
+    return [("GUARD-PHI-001", f"Requested {', '.join(asked)}: direct identifiers are never loaded into the "
+                              "warehouse")]
+
+
 def relations(layer, settings) -> dict[str, Relation]:
     """Governed view -> Relation with lineage flags from the layer (phi, unit) and params (person counts)."""
     person = settings.get("person_counts") or {}
@@ -250,7 +283,7 @@ def analyze(sql: str, user, layer, *, settings: dict | None = None) -> Analysis:
         return Analysis(reject(*_dedupe(problems)))
     qualified, problems = _qualify(tree, layer, dialect)
     if problems:
-        return Analysis(reject(*_dedupe(problems)))
+        return Analysis(reject(*_dedupe(problems + _personal_identifiers(tree, layer, settings))))
 
     scope = scope_of(user) if user.role in settings["tenant_roles"] else None
     lineage = Lineage(relations(layer, settings), scope).run(qualified)
