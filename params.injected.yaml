@@ -221,6 +221,11 @@ registry:
     location: us-east1             # GCP_REGION overrides
     repository: nsh-models         # GCP_AR_REPOSITORY overrides; generic-format Artifact Registry repo
     package: nsh-denial-model
+  llm:                             # final phase (Hiral): the fine-tuned text-to-SQL model (registry/llm.py)
+    package: nsh-sql-model         # nsh-models/nsh-sql-model/<version>; pointer nsh-sql-model-production
+    local_dir: registry/llm        # local backend folder (tests, offline)
+    min_improvement: 0.0           # promote when execution accuracy >= production's + this (and the gate passed)
+    decision_file: reports/llm_registry/decision.json
 
 # Phase 3 (Hiral): Cloud Run deployment of the Ask API with the production denial model. See docs/deployment.md.
 deploy:
@@ -235,12 +240,13 @@ deploy:
   min_instances: 0                 # scale to zero when idle (cost control)
   max_instances: 3
   concurrency: 20                  # requests per instance
-  timeout_seconds: 60
+  timeout_seconds: 300              # /ask with the nl2sql engine waits for the LLM on CPU
   allow_unauthenticated: false     # callers need an identity token with roles/run.invoker
   smoke_test:
     retries: 5                     # cold start can take a few seconds
     max_latency_ms: 3000
     ask_question: "What was the medical loss ratio by state for the first half of 2025?"   # /ask must answer ok with rows
+    ask_timeout_seconds: 30        # golden engine; llm_deploy.sh passes deploy.llm.ask_timeout_seconds
   keep_images: 10                  # older serving images are deleted (cost control)
   budget_usd: 50                   # monthly budget alert for the project: email at 50 / 90 / 100 % and forecast 100 %
   record_file: reports/deploy/deployment.json
@@ -255,6 +261,22 @@ deploy:
     cpu: 1
     memory: 2Gi                    # same engine + warehouse as the API
     timeout_seconds: 900
+  llm:                             # final phase (Hiral): Ollama service arp-llm with the SQL model (deploy/llm_deploy.sh)
+    service: arp-llm
+    image: arp-llm                 # tag = <registry version | base>-<git sha 7>
+    runtime_service_account: arp-llm-run   # no roles: the model is inside the image
+    audience: arp-llm              # custom audience: one ID token works at the candidate and the live URL
+    model_name: nsh-sql            # the name Ollama serves (LLM_MODEL on the API)
+    base_model: qwen2.5-coder:1.5b # served until a fine-tuned version is in the registry (llm-deploy.yml model=base)
+    cpu: 4
+    memory: 8Gi                    # 1.5B Q4_K_M (~1 GB) + context, no GPU (GPUS_ALL_REGIONS = 0; decision 187)
+    min_instances: 0               # demo day: 1 (docs/runbooks.md, demo day)
+    max_instances: 2               # cost cap
+    concurrency: 2                 # Ollama generates one answer at a time on CPU (OLLAMA_NUM_PARALLEL=1)
+    timeout_seconds: 300
+    smoke_max_seconds: 180         # a one-line SQL prompt must answer within this, cold start included
+    ask_timeout_seconds: 240       # the API's /ask with the nl2sql engine on CPU (smoke test before switching)
+    record_file: reports/deploy/llm_deployment.json
 
 # Final phase (Jairaghavendra): ARP warehouse, golden questions and fine-tuning data. See docs/semantic_layer.md.
 warehouse:
@@ -557,3 +579,10 @@ retraining:
   training_dir: data/training
   reports_dir: reports/model
   notify: true                              # Slack / email from .env (SLACK_WEBHOOK_URL, SMTP_*)
+
+# LLM retrain guards (final phase, Hiral): checked by monitor-and-retrain step 4 before any fine-tuning job.
+# History: gs://<bucket>/state/retraining/llm_history.jsonl. Only started jobs count. See docs/retraining.md.
+llm_retraining:
+  cooldown_days: 7                # no new fine-tuning job within 7 days of the last one
+  max_runs_per_week: 1            # at most one job in any 7 days (a GPU job costs money)
+  min_new_golden_questions: 0     # golden set growth needed since the last job (fixed set today: 0)

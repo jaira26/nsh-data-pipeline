@@ -58,6 +58,7 @@ FINETUNERS="user:a@example.com" GCP_PROJECT_ID=... bash deploy/setup.sh   # opti
 | 10 | Firestore database `(default)` (Native, us-east1); job identity `arp-reports-run` | `datastore.user` for `arp-api-run` and `arp-reports-run` only |
 | 11 | Cloud Run job `arp-reports` + Cloud Scheduler job `arp-reports` (every hour at :05 UTC) with identity `arp-scheduler` | the job may read only the `smtp-password` secret; the scheduler may only start this job |
 | 12 | Observability (`deploy/observability.sh`): 3 log-based metrics, email channel(s), 4 alert policies, the dashboard | recipients come from the `alert-email-to` secret; no address in the repo |
+| 13 | LLM service: identity `arp-llm-run`, placeholder service `arp-llm` (until the first LLM deploy) with custom audience `arp-llm`, CI may act as `arp-llm-run` | `--no-allow-unauthenticated`; `run.invoker` only for `arp-api-run`, `arp-reports-run` and CI; `arp-llm-run` has no roles |
 
 The GCP project, Workload Identity Federation and the alert secrets come from phase 2
 ([model_registry.md](model_registry.md), "GCP setup").
@@ -179,16 +180,63 @@ Daily at 06:30 UTC and by hand (Actions → Monitor and retrain → Run workflow
 | 1 data | released dataset → processed → training set, monthly feed, warehouse with production scores, golden questions |
 | 2 monitor | LLM: `monitoring.run`; denial model: `monitoring.denial` against the registry's production model; the decision files decide, not the exit codes (exit 2 = could not run → the workflow fails at the end) |
 | 3 denial retrain | `retraining.run` with its guards (decision, cooldown 7 days, at most 2 a week, 500 labelled rows); the history lives in `gs://nsh-capstone-hiral-vertex/state/retraining/` so the guards work across runs. Outcome `deployed` (promoted) starts the Deploy workflow, which re-scores `swipe_risk`, smoke tests and rolls back by itself |
-| 4 LLM retrain | needs a GPU: submitted to Vertex AI (`finetune.vertex --command retrain`) when the project has GPU quota, otherwise recorded as `deferred` and emailed (decision 164) |
+| 4 LLM retrain | guards first (`llm_retraining`: cooldown 7 days, 1 job a week, new golden questions; history `state/retraining/llm_history.jsonl`) → `blocked` + email; then a GPU: submitted to Vertex AI (`finetune.vertex --command retrain`) when the project has GPU quota, otherwise `deferred` + email pointing to the upload route (decision 187) |
 | 5 record | run summary, decisions + retrain report as an artifact, emails from `retraining.run` and step 4 |
 
 A pull request that changes the workflow runs it read-only: the registry is only read, retraining runs with
 `--dry-run`, nothing is deployed and the history is not saved.
 
+## The LLM service `arp-llm`: `deploy/llm_deploy.sh`, `.github/workflows/llm-deploy.yml`
+
+The text-to-SQL model runs in Ollama on Cloud Run, CPU only (decision 187): `Dockerfile.llm` bakes the model into
+the image (the registry's production model, or the base `qwen2.5-coder:1.5b` before one is registered), so one
+image is one model version, like the API. Settings: `params.yaml → deploy.llm` (4 vCPU, 8 GiB, min 0 / max 2,
+concurrency 2, timeout 300 s).
+
+| Step | What |
+|---|---|
+| 1 model | `MODEL=auto` (default): registry production, else the base model; `production`, `base` or a registry version |
+| 2 skip | the same image is already live → `skipped` (`FORCE=1` redeploys) |
+| 3 build | `docker buildx --platform linux/amd64 --push` to `nsh-docker/arp-llm` |
+| 4 candidate | new revision with **no traffic**, tag `candidate`, private, custom audience `arp-llm` |
+| 5 smoke | `/api/tags` lists `nsh-sql`, and `/api/chat` answers a JSON prompt within 180 s (cold start included) |
+| 6 traffic | 100 % → smoke again → **automatic rollback** to the previous revision if it fails |
+| 7 API | an `arp-api` revision on the live image with `API_ENGINE=nl2sql`, `LLM_BASE_URL` = `arp-llm`, `LLM_AUTH=google`, **no traffic**, tag `llm`; smoke `/health`, `/predict`, `/ask` (240 s); with `SWITCH_API=1` it gets 100 % (rolled back if the live check fails) |
+| 8 record | `reports/deploy/llm_deployment.json` + Cloud Logging `arp-deployments` (service `arp-llm`; ERROR on failed / rolled back) |
+
+```bash
+GCP_PROJECT_ID=nsh-capstone-hiral MODEL=base bash deploy/llm_deploy.sh           # by hand
+GCP_PROJECT_ID=nsh-capstone-hiral MODEL=production SWITCH_API=1 bash deploy/llm_deploy.sh
+```
+
+The workflow runs on `main` when `Dockerfile.llm`, the script or the workflow change, by hand (Actions → LLM deploy:
+model, switch_api, force), from `finetune.yml` after a promotion, and on a pull request labelled `llm-deploy-test`
+(the API is tested but never switched). It emails **New LLM deployed**, **LLM deployment failed** or **LLM
+deployment rolled back**. The API calls `arp-llm` with a Google ID token for audience `arp-llm` from its own
+identity (`nl2sql/llm.py`, cached 45 minutes); nothing is public and there is no key.
+
+## LLM registry and fine-tuning: `registry.llm`, `.github/workflows/finetune.yml`
+
+Package `nsh-sql-model` in the `nsh-models` repository (decision 188); CI is the only writer. A bundle holds
+`model/model.gguf`, `model/Modelfile`, `reports/eval.json`, `reports/fairness.json`, `model_card.md` and a manifest
+with the GGUF's sha256 (checked on every fetch).
+
+```bash
+REGISTRY_BACKEND=gcp GCP_PROJECT_ID=nsh-capstone-hiral python -m nsh_pipeline.registry.llm production                       # what is in production
+REGISTRY_BACKEND=gcp GCP_PROJECT_ID=nsh-capstone-hiral python -m nsh_pipeline.registry.llm promote --version <version>      # manual promotion or rollback
+REGISTRY_BACKEND=gcp GCP_PROJECT_ID=nsh-capstone-hiral python -m nsh_pipeline.registry.llm fetch --version production --dest build/llm
+```
+
+Actions → **LLM fine-tune and register** (`source=upload`, the folder under `gs://nsh-capstone-hiral-vertex/uploads/`):
+copy the export → warehouse + golden questions → serve it with Ollama on the runner → eval gate on validation
+(against production's `eval.json`) and adversarial, fairness gate → `registry.llm register --promote` → email →
+LLM deploy with `switch_api` when promoted. `source=vertex` submits the Vertex AI job when the project has GPU
+quota, otherwise it records `deferred` and emails.
+
 ## The API with a real LLM on one machine: `docker-compose.llm.yaml`
 
-Ollama serving the fine-tuned SQL model next to the serving image with `api.engine: nl2sql`, the same pair that
-runs on Cloud Run once a GPU is approved. `LLM_MODEL_DIR` is a folder from `finetune.export` (`model.gguf` +
+Ollama serving the fine-tuned SQL model next to the serving image with `api.engine: nl2sql`, the same pair as
+`arp-llm` + `arp-api` on Cloud Run. `LLM_MODEL_DIR` is a folder from `finetune.export` (`model.gguf` +
 `Modelfile`); without it the base `qwen2.5-coder:1.5b` is pulled so the stack can be tried before fine-tuning.
 
 ```bash
@@ -217,8 +265,9 @@ when an alert fires: [runbooks.md](runbooks.md).
 | `arp-reports: scheduled reports job failed` | a job execution failed | [Reports job failed](runbooks.md#reports-job-failed) |
 
 Alerts go by email to the addresses in the Secret Manager secret `alert-email-to` (the same recipients as the
-pipeline alerts); the budget alert goes to the billing admins. LLM token counts and GPU utilisation join the
-dashboard with the `arp-llm` service, once a GPU is approved (decision 164).
+pipeline alerts); the budget alert goes to the billing admins. LLM deployments write to the same `arp-deployments`
+log (service `arp-llm`), so the deployment alert covers them; `arp-llm`'s requests, latency and instances are
+Cloud Run's built-in metrics.
 
 ## GPU quota
 
@@ -235,8 +284,8 @@ gcloud compute project-info describe --project nsh-capstone-hiral \
   --format='table(quotas.metric,quotas.limit)' --flatten=quotas | grep GPUS_ALL_REGIONS
 ```
 
-Until a GPU is approved nothing that needs one is deployed (decision 164). The fallback for the SQL model is the
-1.5B model (`finetune.quick_model`) as GGUF on a CPU Cloud Run instance. Next request: `GPUS_ALL_REGIONS` = 1
+Until a GPU is approved nothing that needs one is deployed (decision 164). The SQL model therefore runs as the
+1.5B GGUF on CPU (`arp-llm`, decision 187), fine-tuned outside the project. Next request: `GPUS_ALL_REGIONS` = 1
 first, then the two L4 quotas (console → IAM & Admin → Quotas & System Limits, or `gcloud beta quotas preferences
 create ... --billing-project=nsh-capstone-hiral`).
 
@@ -252,6 +301,10 @@ create ... --billing-project=nsh-capstone-hiral`).
 | `/ask` smoke test + re-scored `swipe_risk` | [run 47617205937](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47617205937) (PR #60): stage confirmed the warehouse was scored by `v20261204-182504-fa01231`; `/health`, `/predict` and `/ask` passed on the candidate and the live URL |
 | Saved report, schedule and feedback in Firestore | through the live API: `/ask` (10 rows) → `POST /reports` → `/reports/{id}/schedule` (weekly) → `POST /feedback`; both documents read back from Firestore |
 | Scheduled reports job | `gcloud run jobs execute arp-reports --wait`: execution `arp-reports-gkntw` succeeded (read Firestore, nothing due) |
+| Automatic rollback by GitHub (final phase) | [run 47680931085](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47680931085): `DEMO_FAIL=live`, the run is red on purpose; traffic returned to the previous revision, ALERT and RESOLVED emails for "deployment failed or rolled back" |
+| Nightly eval (LLM CI) | [run 47682870460](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47682870460): lint, tests, eval gate (validation + adversarial) green |
+| Monitor and retrain, drifted month | [run 47687131683](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47687131683): 2025-05 `data_shift`; denial model retrained, production kept (0.2664 vs 0.2667); LLM retrain deferred + email (no GPU) |
+| Monitor and retrain, baseline month | [run 47688577142](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47688577142): 2025-04, no drift for the LLM; denial retrain deferred by the cooldown + email |
 | Monitor and retrain (read-only) | [run 47617570894](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47617570894): period 2025-06, LLM retrain false, denial retrain true, retraining planned (dry run) |
 
 
@@ -260,6 +313,6 @@ create ... --billing-project=nsh-capstone-hiral`).
 - **Identity-Aware Proxy** in front of the app once the app is chosen (decision 174): External OAuth consent screen
   and OAuth client in the console, IAP on the app service, then `api.trust_iap_header: true` and smoke tests that
   call through IAP.
-- **The GPU model service `arp-llm`** once a GPU is approved (decision 164); until then `docker-compose.llm.yaml`
-  runs the same pair on one machine.
+- **Register the fine-tuned 1.5B model** (LLM fine-tune and register, `source=upload`) once its export is in the
+  uploads folder; a promotion starts LLM deploy with `switch_api`.
 - **The web app build in the image**, once Het and Jairaj choose Streamlit or React.

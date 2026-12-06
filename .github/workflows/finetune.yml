@@ -1,0 +1,228 @@
+# Fine-tuned text-to-SQL model -> gates -> register if better -> deploy (final phase, Hiral; decision 188).
+#
+# source=upload: a model fine-tuned outside this project (the team's run on Northeastern's GPUs, decision 187) is
+#   copied by a project member to gs://nsh-capstone-hiral-vertex/uploads/<folder>/ (model.gguf + Modelfile, and
+#   model_card.md, run.json when present; `python -m nsh_pipeline.finetune.export` makes these files). Nobody
+#   outside the project needs access. This workflow serves it with Ollama on the runner (CPU, 1.5B), runs the eval
+#   gate (validation against production + adversarial) and the fairness gate, registers it in nsh-sql-model and,
+#   when it passes and is not worse than production, moves the production pointer and starts LLM deploy.
+# source=vertex: submits the Vertex AI fine-tuning job when the project has GPU quota (finetune/vertex.py);
+#   without quota it records "deferred" and emails the team (GPUS_ALL_REGIONS = 0 today, decision 164).
+name: LLM fine-tune and register
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: "upload (a fine-tuned model in gs://<bucket>/uploads/<folder>/) | vertex (needs GPU quota)"
+        type: choice
+        options: [upload, vertex]
+        default: upload
+      upload:
+        description: "Folder under gs://nsh-capstone-hiral-vertex/uploads/ (source=upload)"
+        required: false
+        default: ""
+      promote:
+        description: "Move the production pointer when the gates pass and it is not worse than production"
+        type: boolean
+        default: true
+      deploy:
+        description: "After a promotion, start LLM deploy and switch the API to the new model"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write                    # keyless GCP login (Workload Identity Federation)
+  actions: write                     # start LLM deploy after a promotion
+
+concurrency:
+  group: llm-finetune
+  cancel-in-progress: false          # never cancel a run halfway through a registry push
+
+env:
+  REGISTRY_BACKEND: gcp
+  GCP_PROJECT_ID: nsh-capstone-hiral
+  GCP_WIF_PROVIDER: projects/711808422691/locations/global/workloadIdentityPools/github/providers/github-repo
+  GCP_SERVICE_ACCOUNT: nsh-model-ci@nsh-capstone-hiral.iam.gserviceaccount.com
+  UPLOADS_URI: gs://nsh-capstone-hiral-vertex/uploads
+  SMTP_HOST: smtp.gmail.com
+  SMTP_PORT: "587"
+  SMTP_USER: nshcapestonealerts@gmail.com
+  ALERT_EMAIL_FROM: nshcapestonealerts@gmail.com
+
+jobs:
+  register:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install -e .
+
+      - name: Authenticate to GCP (Workload Identity Federation)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.GCP_WIF_PROVIDER }}
+          service_account: ${{ env.GCP_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Read alert secrets from GCP Secret Manager
+        id: secrets
+        uses: google-github-actions/get-secretmanager-secrets@v2
+        with:
+          secrets: |-
+            smtp_password:${{ env.GCP_PROJECT_ID }}/smtp-password
+            alert_email_to:${{ env.GCP_PROJECT_ID }}/alert-email-to
+
+      - name: Vertex AI fine-tuning (needs a GPU)
+        if: inputs.source == 'vertex'
+        env:
+          SMTP_PASSWORD: ${{ steps.secrets.outputs.smtp_password }}
+          ALERT_EMAIL_TO: ${{ steps.secrets.outputs.alert_email_to }}
+        run: |
+          set -uo pipefail
+          gpus="$(gcloud compute project-info describe --project "$GCP_PROJECT_ID" \
+            --format='value(quotas.limit)' --flatten=quotas --filter='quotas.metric=GPUS_ALL_REGIONS' 2>/dev/null || echo 0)"
+          if [ "${gpus%.*}" -ge 1 ] 2>/dev/null; then
+            python -m nsh_pipeline.finetune.vertex --command train && result=submitted || result=failed
+          else
+            result=deferred
+          fi
+          echo "Vertex fine-tuning: $result (GPUS_ALL_REGIONS = $gpus)" | tee -a "$GITHUB_STEP_SUMMARY"
+          RESULT="$result" GPUS="$gpus" python - <<'EOF'
+          import os
+          from nsh_pipeline.utils.alerts import send_alert
+          result = os.environ["RESULT"]
+          why = {"deferred": "no GPU in the project (GPUS_ALL_REGIONS = %s); fine-tune elsewhere and register it "
+                             "with source=upload (decision 187)" % os.environ["GPUS"],
+                 "submitted": "Vertex AI job submitted; register its export with source=upload when it finishes",
+                 "failed": "the Vertex AI job could not be submitted; see the workflow log"}[result]
+          send_alert(f"[NSH] LLM fine-tuning {result}", why, {"source": "vertex"})
+          EOF
+          [ "$result" != failed ]
+
+      - name: Candidate model from the uploads folder
+        if: inputs.source == 'upload'
+        env:
+          UPLOAD: ${{ inputs.upload }}
+        run: |
+          set -euo pipefail
+          test -n "$UPLOAD" || { echo "::error::set the upload folder"; exit 1; }
+          case "$UPLOAD" in *..*|*/*) echo "::error::upload must be one folder name"; exit 1 ;; esac
+          mkdir -p build/candidate
+          gcloud storage cp "$UPLOADS_URI/$UPLOAD/*" build/candidate/
+          test -f build/candidate/model.gguf && test -f build/candidate/Modelfile
+          ls -la build/candidate
+
+      - name: Warehouse and golden questions (released dataset)
+        if: inputs.source == 'upload'
+        run: |
+          set -euo pipefail
+          as_of="$(python -c "import yaml; print(yaml.safe_load(open('params.yaml'))['reference_date'])")"
+          python -m nsh_pipeline.acquire.download --params params.yaml --out-dir data/raw
+          python -m nsh_pipeline.preprocess.run --raw-dir data/raw --out-dir data/processed --as-of "$as_of"
+          python -m nsh_pipeline.semantic.warehouse --processed-dir data/processed --params params.yaml
+          python -m nsh_pipeline.semantic.golden --params params.yaml
+
+      - name: Serve the candidate with Ollama on the runner (CPU)
+        if: inputs.source == 'upload'
+        run: |
+          set -euo pipefail
+          docker run -d --name ollama -p 11434:11434 -v "$PWD/build/candidate:/model:ro" ollama/ollama:0.12.6
+          for _ in $(seq 1 60); do curl -sf http://localhost:11434/api/tags >/dev/null && break; sleep 2; done
+          docker exec ollama sh -c 'cd /model && ollama create nsh-sql -f Modelfile'
+          docker exec ollama ollama list
+
+      - name: Production baseline (the registry's production eval.json, if any)
+        if: inputs.source == 'upload'
+        id: baseline
+        run: |
+          if python -m nsh_pipeline.registry.llm fetch --version production --dest build/production_llm >/dev/null 2>&1; then
+            echo "args=--baseline build/production_llm/eval.json" >> "$GITHUB_OUTPUT"
+            echo "first=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "No production LLM yet: the max-drop check is skipped for this first version" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "args=" >> "$GITHUB_OUTPUT"
+            echo "first=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Gates (eval on validation + adversarial, fairness)
+        if: inputs.source == 'upload'
+        env:
+          LLM_BASE_URL: http://localhost:11434
+          LLM_MODEL: nsh-sql
+        run: |
+          status=0
+          # First version: no production baseline to compare with, so the CI-only "baseline required" rule is off.
+          if [ "${{ steps.baseline.outputs.first }}" = true ]; then unset CI; fi
+          python -m nsh_pipeline.evals.run --split validation --model nl2sql ${{ steps.baseline.outputs.args }} || status=1
+          python -m nsh_pipeline.evals.run --split adversarial --model nl2sql || status=1
+          python -m nsh_pipeline.fairness.run --model nl2sql || status=1   # llm_fairness.splits (test), its own gate
+          echo "gates exit $status" | tee -a "$GITHUB_STEP_SUMMARY"
+          # The registry decides with the validation gate; the adversarial and fairness gates must pass too.
+          python - "$status" <<'EOF'
+          import json, sys
+          path = "reports/evals/validation/eval.json"
+          report = json.load(open(path))
+          if sys.argv[1] != "0":
+              report.setdefault("gate", {})["passed"] = False
+              report["gate"].setdefault("checks", []).append({"check": "adversarial_and_fairness", "passed": False})
+          json.dump(report, open(path, "w"), indent=2)
+          EOF
+
+      - name: Register (and promote if better)
+        if: inputs.source == 'upload'
+        id: register
+        env:
+          UPLOAD: ${{ inputs.upload }}
+        run: |
+          set -euo pipefail
+          promote=(); if [ "${{ inputs.promote }}" = true ]; then promote=(--promote); fi
+          fairness=(); if [ -f reports/fairness/fairness.json ]; then fairness=(--fairness reports/fairness/fairness.json); fi
+          python -m nsh_pipeline.registry.llm register --model-dir build/candidate \
+            --eval reports/evals/validation/eval.json "${fairness[@]}" --source "upload:$UPLOAD" "${promote[@]}"
+          python -c "import json; d = json.load(open('reports/llm_registry/decision.json')); print('promoted=' + str(d['promoted']).lower()); print('version=' + d['version'])" >> "$GITHUB_OUTPUT"
+          { echo "### LLM registry"; echo '```json'; cat reports/llm_registry/decision.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Email the team
+        if: always() && hashFiles('reports/llm_registry/decision.json') != ''
+        env:
+          SMTP_PASSWORD: ${{ steps.secrets.outputs.smtp_password }}
+          ALERT_EMAIL_TO: ${{ steps.secrets.outputs.alert_email_to }}
+        run: |
+          python - <<'EOF'
+          import json
+          from nsh_pipeline.utils.alerts import send_alert
+          d = json.load(open("reports/llm_registry/decision.json"))
+          title = "promoted to production" if d["promoted"] else "registered, production kept"
+          send_alert(f"[NSH] LLM {d['version']} {title}", d["reason"], d)
+          EOF
+
+      - name: Start LLM deploy with the new production model
+        if: steps.register.outputs.promoted == 'true' && inputs.deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run llm-deploy.yml --ref "${{ github.ref_name }}" -f model=production -f switch_api=true
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: llm-finetune-${{ github.run_id }}
+          path: |
+            reports/evals/*/eval.json
+            reports/fairness/fairness.json
+            reports/llm_registry/decision.json
+          if-no-files-found: ignore

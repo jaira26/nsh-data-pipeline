@@ -75,9 +75,16 @@ _RELEASE_TAG = re.compile(r"/download/([^/]+)/")
 ENGINE_FAILED = "The engine failed; the error is logged."
 
 
-def api_settings(params: dict) -> dict:
-    """params.yaml -> api with defaults; the data version falls back to the dataset release tag."""
+def api_settings(params: dict, env=None) -> dict:
+    """params.yaml -> api with defaults; the data version falls back to the dataset release tag.
+
+    API_ENGINE (set by deploy/llm_deploy.sh on Cloud Run once the LLM service passes its smoke test) overrides
+    `api.engine`, so the same image serves golden or nl2sql without a rebuild.
+    """
+    env = os.environ if env is None else env
     settings = {**DEFAULTS, **(params.get("api") or {})}
+    if env.get("API_ENGINE"):
+        settings["engine"] = env["API_ENGINE"]
     if not settings["data_version"]:
         match = _RELEASE_TAG.search((params.get("dataset") or {}).get("url") or "")
         settings["data_version"] = match.group(1) if match else None

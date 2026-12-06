@@ -47,7 +47,7 @@ def http_json(method: str, url: str, body: dict | None = None, token: str | None
 
 def smoke_test(url: str, expected_version: str, *, token: str | None = None, retries: int = 5,
                max_latency_ms: float = 3000, wait_seconds: float = 3, http=http_json, sleep=time.sleep,
-               ask_question: str | None = None) -> dict:
+               ask_question: str | None = None, ask_timeout: float = 30) -> dict:
     """Run the checks; return {"passed", "checks", "reasons", ...}. Never raises."""
     url = url.rstrip("/")
     checks, reasons = {}, []
@@ -92,7 +92,8 @@ def smoke_test(url: str, expected_version: str, *, token: str | None = None, ret
     ask_latency = None
     if ask_question:  # the semantic layer, the guard and the warehouse are all in the image and agree
         try:
-            status, body, ask_latency = http("POST", f"{url}/ask", {"question": ask_question}, token)
+            status, body, ask_latency = http("POST", f"{url}/ask", {"question": ask_question}, token,
+                                             timeout=ask_timeout)
             answer = body or {}
             checks["ask"] = status == 200 and answer.get("status") == "ok" and answer.get("row_count", 0) > 0
             if not checks["ask"]:
@@ -112,11 +113,14 @@ def main(argv=None) -> int:
     parser.add_argument("--expect-version", required=True)
     parser.add_argument("--params", default="params.yaml")
     parser.add_argument("--out", default=None, help="write the result JSON here")
+    parser.add_argument("--ask-timeout", type=float, default=None,
+                        help="seconds for /ask (default deploy.smoke_test.ask_timeout_seconds; the LLM on CPU is slow)")
     args = parser.parse_args(argv)
     settings = (load_params(args.params).get("deploy") or {}).get("smoke_test") or {}
     result = smoke_test(args.url, args.expect_version, token=os.environ.get("ID_TOKEN"),
                         retries=settings.get("retries", 5), max_latency_ms=settings.get("max_latency_ms", 3000),
-                        ask_question=settings.get("ask_question"))
+                        ask_question=settings.get("ask_question"),
+                        ask_timeout=args.ask_timeout or settings.get("ask_timeout_seconds", 30))
     text = json.dumps(result, indent=2)
     if args.out:
         Path(args.out).write_text(text + "\n", encoding="utf-8")

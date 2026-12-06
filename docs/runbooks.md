@@ -86,6 +86,28 @@ The model rolls back with the revision (it is inside the image). To make the nex
 roll back the registry's production pointer ([model_registry.md](model_registry.md)) and run the Deploy workflow.
 Then move the reports job to the same image: `bash deploy/reports_job.sh <image of that revision>`.
 
+## LLM service (`arp-llm`)
+
+**Slow `/ask` or timeouts.** A cold start loads the model (up to ~1 minute on CPU). Check `arp-llm`'s instances and
+latency in Cloud Run; the API waits up to 300 s. If the LLM is broken, move the API back to the deterministic engine:
+the previous `arp-api` revision (`gcloud run revisions list --service arp-api`) to 100 %.
+
+**Roll back the model.**
+
+```bash
+REGISTRY_BACKEND=gcp GCP_PROJECT_ID=nsh-capstone-hiral python -m nsh_pipeline.registry.llm production                                 # current version
+gcloud run revisions list --service arp-llm --limit 5                          # label model-version on each
+gcloud run services update-traffic arp-llm --to-revisions <previous revision>=100   # immediate
+REGISTRY_BACKEND=gcp GCP_PROJECT_ID=nsh-capstone-hiral python -m nsh_pipeline.registry.llm promote --version <older version>          # so the next deploy keeps it
+```
+
+**LLM deployment failed or rolled back.** The email and `reports/deploy/llm_deployment.json` (run artifact) say
+which step failed; traffic is already back on the previous revision. Re-run Actions → LLM deploy after the fix.
+
+**Demo day.** The day before: `gcloud run services update arp-llm --min-instances 1` (and the same for `arp-api`)
+so nobody waits for a cold start, ask each demo question once to warm the model, and set both back to 0 after the
+demo (one CPU instance left on costs a few dollars a day).
+
 ## Cost
 
 Normal cost is close to zero: scale to zero, at most 3 instances, an hourly job of under a minute, Firestore and
@@ -94,7 +116,7 @@ Cloud Monitoring within their free tiers, the 10 newest images kept.
 1. Billing → Reports, grouped by service, for the last 7 days.
 2. **Cloud Run high:** `min_instances` must be 0 (`gcloud run services describe arp-api --format 'value(spec.template.metadata.annotations)'`).
 3. **Artifact Registry high:** the cleanup policy keeps 10 images; `bash deploy/setup.sh` re-applies it.
-4. **A GPU service** (once approved): set its min instances to 0 or delete it after the demo.
+4. **`arp-llm`:** min instances must be 0 except on demo day; a GPU service (once approved) the same.
 5. The budget only sends emails; it never stops a service.
 
 ## GPU quota

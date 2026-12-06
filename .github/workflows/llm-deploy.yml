@@ -1,0 +1,148 @@
+# Deploy the text-to-SQL model as the Ollama service arp-llm on Cloud Run (CPU, no GPU) and, when asked, switch the
+# API to the nl2sql engine on it (final phase, Hiral; decisions 187-189). The work is deploy/llm_deploy.sh:
+#   model (registry production or the base model) -> build -> candidate (no traffic) -> smoke -> 100 % -> smoke
+#   -> automatic rollback; then the API with API_ENGINE=nl2sql as a no-traffic revision, smoke tested with
+#   /health, /predict and /ask, and moved to 100 % only with switch_api (rolled back if the live check fails).
+# Records: reports/deploy/llm_deployment.json (artifact) and Cloud Logging log arp-deployments (service arp-llm),
+# so the dashboard and the "deployment failed or rolled back" alert cover it. The team is emailed either way.
+name: LLM deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "auto (registry production, else the base model) | production | base | <registry version>"
+        required: false
+        default: auto
+      switch_api:
+        description: "Switch the live API to the nl2sql engine when the candidate answers /ask"
+        type: boolean
+        default: false
+      force:
+        description: "Redeploy even if this exact image is already live"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - "Dockerfile.llm"
+      - "deploy/llm_deploy.sh"
+      - ".github/workflows/llm-deploy.yml"
+  # A pull request labelled llm-deploy-test runs it from its branch (base model unless the registry has one;
+  # the API is tested but never switched): the "manual run from a branch" check.
+  pull_request:
+    types: [labeled, synchronize]
+
+permissions:
+  contents: read
+  id-token: write                    # keyless GCP login (Workload Identity Federation)
+
+concurrency:
+  group: llm-deploy
+  cancel-in-progress: false          # never stop halfway through a traffic move
+
+env:
+  REGISTRY_BACKEND: gcp
+  GCP_PROJECT_ID: nsh-capstone-hiral
+  GCP_WIF_PROVIDER: projects/711808422691/locations/global/workloadIdentityPools/github/providers/github-repo
+  GCP_SERVICE_ACCOUNT: nsh-model-ci@nsh-capstone-hiral.iam.gserviceaccount.com
+  SMTP_HOST: smtp.gmail.com
+  SMTP_PORT: "587"
+  SMTP_USER: nshcapestonealerts@gmail.com
+  ALERT_EMAIL_FROM: nshcapestonealerts@gmail.com
+
+jobs:
+  deploy:
+    if: >-
+      github.event_name != 'pull_request' ||
+      (contains(github.event.pull_request.labels.*.name, 'llm-deploy-test') &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install -e .
+
+      # Two ID tokens from the same keyless identity: audience "arp-llm" for the Ollama service's smoke test,
+      # audience "arp-api" for the API's (both are custom audiences, so they work at tag URLs too).
+      - name: ID token for arp-llm
+        id: llm_token
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.GCP_WIF_PROVIDER }}
+          service_account: ${{ env.GCP_SERVICE_ACCOUNT }}
+          token_format: id_token
+          id_token_audience: arp-llm
+          id_token_include_email: true
+
+      - name: Authenticate to GCP (Workload Identity Federation) + ID token for arp-api
+        id: gcp
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.GCP_WIF_PROVIDER }}
+          service_account: ${{ env.GCP_SERVICE_ACCOUNT }}
+          create_credentials_file: true
+          token_format: id_token
+          id_token_audience: arp-api
+          id_token_include_email: true
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Read alert secrets from GCP Secret Manager
+        id: secrets
+        uses: google-github-actions/get-secretmanager-secrets@v2
+        with:
+          secrets: |-
+            smtp_password:${{ env.GCP_PROJECT_ID }}/smtp-password
+            alert_email_to:${{ env.GCP_PROJECT_ID }}/alert-email-to
+
+      - name: Deploy (deploy/llm_deploy.sh)
+        id: deploy
+        env:
+          MODEL: ${{ inputs.model || 'auto' }}
+          SWITCH_API: ${{ inputs.switch_api && '1' || '0' }}
+          FORCE: ${{ inputs.force && '1' || '0' }}
+          LLM_ID_TOKEN: ${{ steps.llm_token.outputs.id_token }}
+          ID_TOKEN: ${{ steps.gcp.outputs.id_token }}
+        run: bash deploy/llm_deploy.sh
+
+      - name: Email the team (new LLM deployed, or why not)
+        if: always() && hashFiles('reports/deploy/llm_deployment.json') != ''
+        env:
+          SMTP_PASSWORD: ${{ steps.secrets.outputs.smtp_password }}
+          ALERT_EMAIL_TO: ${{ steps.secrets.outputs.alert_email_to }}
+        run: |
+          python - <<'EOF'
+          import json
+          from nsh_pipeline.utils.alerts import send_alert
+          r = json.load(open("reports/deploy/llm_deployment.json"))
+          if r["status"] == "skipped":
+              raise SystemExit(0)
+          titles = {"deployed": "New LLM deployed", "failed": "LLM deployment failed",
+                    "rolled_back": "LLM deployment rolled back"}
+          api = r["api"]["status"]
+          send_alert(f"[NSH] {titles.get(r['status'], r['status'])}: {r['model_name']} {r['model_version']} (API: {api})",
+                     f"arp-llm {r['revision']} at {r['url']}; smoke {r['smoke_seconds']} s; "
+                     f"API {api}, /ask {r['api']['ask_latency_ms']} ms. {r.get('reason') or ''}", r)
+          EOF
+
+      - name: Upload the deployment record
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: llm-deployment-${{ github.run_id }}
+          path: reports/deploy/llm_*.json
+          if-no-files-found: ignore

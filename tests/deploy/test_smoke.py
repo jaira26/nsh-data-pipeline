@@ -9,7 +9,7 @@ def fake_http(responses):
     """responses: list of (status, body, latency) or an exception, consumed in call order."""
     calls = []
 
-    def http(method, url, body=None, token=None):
+    def http(method, url, body=None, token=None, timeout=None):
         calls.append((method, url, body, token))
         item = responses.pop(0)
         if isinstance(item, Exception):

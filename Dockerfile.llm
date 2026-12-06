@@ -1,0 +1,32 @@
+# The Ollama service arp-llm (final phase, Hiral; decision 187): Ollama with the text-to-SQL model baked in, CPU only.
+#
+#   build/llm/model.gguf + build/llm/Modelfile   a registry version (python -m nsh_pipeline.registry.llm fetch)
+#   build/llm/ empty                             the untuned base model BASE_MODEL is pulled instead
+#
+# deploy/llm_deploy.sh fills build/llm/, builds this image and deploys it to Cloud Run (no GPU, no public access).
+# The model is created in a build stage and only Ollama's model store is copied, so the image holds it once.
+
+FROM ollama/ollama:0.12.6 AS model
+ARG BASE_MODEL=qwen2.5-coder:1.5b
+ARG MODEL_NAME=nsh-sql
+ENV OLLAMA_MODELS=/models
+COPY build/llm/ /model/
+RUN ollama serve >/tmp/ollama.log 2>&1 & \
+    for i in $(seq 1 60); do ollama list >/dev/null 2>&1 && break; sleep 1; done; \
+    if [ -f /model/model.gguf ] && [ -f /model/Modelfile ]; then \
+        cd /model && ollama create "$MODEL_NAME" -f Modelfile; \
+    else \
+        ollama pull "$BASE_MODEL" && ollama cp "$BASE_MODEL" "$MODEL_NAME"; \
+    fi && ollama list
+
+FROM ollama/ollama:0.12.6
+# Cloud Run sends traffic to $PORT (8080); the model stays loaded between requests; one generation at a time.
+ENV OLLAMA_HOST=0.0.0.0:8080 \
+    OLLAMA_MODELS=/models \
+    OLLAMA_KEEP_ALIVE=-1 \
+    OLLAMA_NUM_PARALLEL=1 \
+    OLLAMA_CONTEXT_LENGTH=4096
+COPY --from=model /models /models
+EXPOSE 8080
+ENTRYPOINT ["ollama"]
+CMD ["serve"]

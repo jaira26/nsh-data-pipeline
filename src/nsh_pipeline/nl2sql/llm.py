@@ -4,6 +4,11 @@ server (vLLM, a Vertex AI endpoint). FakeLLM for tests: every test in this repo 
 All clients are deterministic for the same input (temperature 0, fixed seed) so the same question gives the
 same SQL, and retry transient HTTP errors with exponential backoff. LLM_BASE_URL and LLM_MODEL (environment)
 override params.yaml -> llm, so Cloud Run can point at the deployed Ollama service and model version.
+
+`llm.auth: google` (or LLM_AUTH=google) sends a Google ID token for the base URL with every request: the Ollama
+service `arp-llm` on Cloud Run accepts only authenticated callers (the API's service account has run.invoker on
+it), so nothing is public. On Cloud Run the token comes from the metadata server; no key file is involved. The
+token's audience is `llm.audience` (LLM_AUDIENCE; deploy sets the custom audience "arp-llm") or the base URL.
 """
 from __future__ import annotations
 
@@ -16,7 +21,9 @@ from dataclasses import dataclass
 from typing import Callable, Protocol
 
 DEFAULTS = {"backend": "ollama", "base_url": "http://localhost:11434", "model": "qwen2.5-coder:7b",
-            "temperature": 0.0, "seed": 42, "max_tokens": 512, "timeout_s": 120, "retries": 2, "api_key_env": None}
+            "temperature": 0.0, "seed": 42, "max_tokens": 512, "timeout_s": 120, "retries": 2, "api_key_env": None,
+            "auth": None, "audience": None}
+ID_TOKEN_TTL_S = 45 * 60   # Google ID tokens last an hour; fetch a new one well before that
 
 
 class LLMError(RuntimeError):
@@ -48,15 +55,41 @@ def http_json(url: str, payload: dict | None = None, *, timeout: float = 60, hea
         return json.loads(response.read().decode())
 
 
+def google_id_token(audience: str) -> str:
+    """An ID token for `audience` from the ambient Google credentials (Cloud Run: the metadata server)."""
+    import google.auth.transport.requests
+    import google.oauth2.id_token
+
+    return google.oauth2.id_token.fetch_id_token(google.auth.transport.requests.Request(), audience)
+
+
 class _HttpClient:
-    def __init__(self, settings: dict, post: Callable = http_json, sleep: Callable = time.sleep):
+    def __init__(self, settings: dict, post: Callable = http_json, sleep: Callable = time.sleep,
+                 token_fetcher: Callable[[str], str] = google_id_token, clock: Callable[[], float] = time.monotonic):
         self.settings = {**DEFAULTS, **settings}
         self.model = os.environ.get("LLM_MODEL") or self.settings["model"]
         self.base_url = (os.environ.get("LLM_BASE_URL") or self.settings["base_url"]).rstrip("/")
+        self.auth = (os.environ.get("LLM_AUTH") or self.settings.get("auth") or "none").lower()
+        if self.auth not in ("none", "google"):
+            raise ValueError(f"llm.auth must be none or google, not {self.auth!r}")
         self._post, self._sleep = post, sleep
+        self.audience = os.environ.get("LLM_AUDIENCE") or self.settings.get("audience") or self.base_url
+        self._fetch_token, self._clock = token_fetcher, clock
+        self._token: tuple[str, float] | None = None   # (token, fetched at)
+
+    def _auth_headers(self) -> dict:
+        if self.auth != "google":
+            return {}
+        if self._token is None or self._clock() - self._token[1] > ID_TOKEN_TTL_S:
+            try:
+                self._token = (self._fetch_token(self.audience), self._clock())
+            except Exception as exc:  # no credentials, metadata server down: a clear error, not a 401 later
+                raise LLMError(f"could not get a Google ID token for {self.base_url}: {exc}") from exc
+        return {"Authorization": f"Bearer {self._token[0]}"}
 
     def _call(self, path: str, payload: dict | None, headers: dict | None = None) -> dict:
         retries = int(self.settings["retries"])
+        headers = {**self._auth_headers(), **(headers or {})}
         for attempt in range(retries + 1):
             try:
                 return self._post(self.base_url + path, payload, timeout=self.settings["timeout_s"], headers=headers)
