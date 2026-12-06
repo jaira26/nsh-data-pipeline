@@ -3,7 +3,9 @@
 On Cloud Run behind Identity-Aware Proxy (Hiral), IAP signs the user in and adds the header
 `X-Goog-Authenticated-User-Email: accounts.google.com:<email>`. The API trusts that header only when
 `api.trust_iap_header` is true, i.e. when the service is reachable through IAP alone. Locally the
-header is ignored and every request runs as `api.dev_user`.
+header is ignored and every request runs as `api.dev_user`, or as another user from `api.users` named in
+the `X-Dev-User` header (the app's role switch, for demos and the usability test). X-Dev-User is ignored
+whenever `trust_iap_header` is true, so it can never override a signed-in identity.
 
 The role comes from the server-side user list (params.yaml -> api.users), never from the request:
     internal  NSH staff: every client
@@ -18,6 +20,7 @@ from dataclasses import dataclass, field
 ROLES = ("internal", "broker", "client")
 IAP_EMAIL_HEADER = "x-goog-authenticated-user-email"
 IAP_PREFIX = "accounts.google.com:"
+DEV_USER_HEADER = "x-dev-user"
 
 
 class AuthError(Exception):
@@ -64,8 +67,11 @@ def email_from_iap(header_value: str | None) -> str | None:
 
 
 def resolve_user(headers, users: dict[str, User], *, trust_iap_header: bool, dev_user: str | None) -> User:
-    """The User for this request: from the IAP header on Cloud Run, else the configured dev user."""
-    email = email_from_iap(headers.get(IAP_EMAIL_HEADER)) if trust_iap_header else (dev_user or "").lower()
+    """The User for this request: from the IAP header on Cloud Run; locally X-Dev-User, else the dev user."""
+    if trust_iap_header:
+        email = email_from_iap(headers.get(IAP_EMAIL_HEADER))
+    else:
+        email = (headers.get(DEV_USER_HEADER) or dev_user or "").strip().lower()
     if not email:
         raise AuthError(401, "Not signed in")
     user = users.get(email)

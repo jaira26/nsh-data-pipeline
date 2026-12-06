@@ -253,6 +253,8 @@ api:
   dev_user: analyst@example.com
   users:                           # synthetic accounts: IAP email -> role (internal | broker | client) + client scope
     analyst@example.com: {role: internal}
+    broker.north@example.com: {role: broker, client_ids: [a00000000000000000000001, a00000000000000000000002]}
+    client.one@example.com: {role: client, client_ids: [a00000000000000000000001]}
   cache_ttl_seconds: 3600          # ok answers cached per question + role + scope + engine + data version
   cache_max_entries: 512
   max_rows: 1000                   # rows sent to the app (row_count still reports all)

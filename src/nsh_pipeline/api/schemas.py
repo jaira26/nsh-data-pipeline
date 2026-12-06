@@ -36,6 +36,29 @@ class ChartSpec(BaseModel):
     title: str | None = None
 
 
+class Check(BaseModel):
+    """One guard check, as a pill: passed, applied (a rewrite, e.g. the tenant filter), warning or blocked."""
+    rule_id: str
+    label: str
+    status: Literal["passed", "applied", "warning", "blocked"]
+    detail: str | None = None
+
+
+class Step(BaseModel):
+    """One pipeline step: Understand, Plan, Generate SQL, Validate, Execute, Visualize, Narrate."""
+    name: str
+    status: Literal["done", "stopped", "failed", "skipped"]
+    ms: float | None = None
+
+
+class Measure(BaseModel):
+    """A computed output column and the SQL expression behind it (semantic-layer label when it is a metric)."""
+    column: str
+    expression: str
+    label: str | None = None
+    unit: str | None = None
+
+
 class AskResponse(BaseModel):
     request_id: str
     question: str
@@ -56,6 +79,18 @@ class AskResponse(BaseModel):
     cached: bool = False
     reasons: list[str] = Field(default_factory=list)
     error: str | None = None
+    # provenance (api/provenance.py): read from the SQL and the guard, never from the LLM
+    engine: str | None = None
+    data_as_of: str | None = None
+    views: list[str] = Field(default_factory=list)
+    measures: list[Measure] = Field(default_factory=list)
+    checks: list[Check] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)  # guard warnings shown next to an ok answer
+    suppressed_rows: int = 0                        # small-cell rows hidden by the guard
+    attempts: int = 0
+    steps: list[Step] = Field(default_factory=list)
+    confidence: Literal["high", "medium", "low"] | None = None   # a fixed rule on the checks (decision 147)
+    confidence_reasons: list[str] = Field(default_factory=list)
 
 
 class FeedbackRequest(BaseModel):
@@ -160,4 +195,21 @@ class HealthResponse(BaseModel):
     status: Literal["ok"] = "ok"
     engine: str
     data_version: str | None = None
+    data_as_of: str | None = None
     denial_model: DenialModelInfo | None = None
+
+
+class SwitchableUser(BaseModel):
+    user_id: str
+    role: str
+    clients: int
+
+
+class WhoAmI(BaseModel):
+    user_id: str
+    role: str
+    client_ids: list[str]
+    can_predict: bool
+    clients_total: int | None = None    # clients in the warehouse
+    clients_visible: int | None = None  # all of them for internal users, else the user's scope
+    switchable_users: list[SwitchableUser] = Field(default_factory=list)  # local runs only (X-Dev-User)

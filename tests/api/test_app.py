@@ -59,7 +59,7 @@ def test_ok_answer_has_sql_table_chart_and_a_summary_from_the_numbers():
     assert body["chart"] == {"type": "bar", "x": "service_category", "y": ["denial_rate"],
                              "title": "denial rate by service category"}
     assert "Dental (14.2%)" in body["summary"] and "Medical (8.1%)" in body["summary"]
-    assert body["data_version"] == "fake-data" and body["model"] == "fake-llm" and body["cached"] is False
+    assert body["data_version"] == "data-v2.0" and body["model"] == "fake-llm" and body["cached"] is False
 
 
 @pytest.mark.parametrize("question, status, field", [
@@ -177,7 +177,7 @@ def test_health_and_metrics():
     client, _ = make_client(denial_model=StubDenialModel())
     ask(client, "Denial rate by service category?")
     health = client.get("/health").json()
-    assert health == {"status": "ok", "engine": "fake", "data_version": "fake-data",
+    assert health == {"status": "ok", "engine": "fake", "data_version": "data-v2.0", "data_as_of": None,
                       "denial_model": StubDenialModel().info()}
     text = client.get("/metrics").text
     assert 'nsh_ask_requests_total{status="ok"} 1.0' in text and "nsh_ask_latency_seconds_bucket" in text
