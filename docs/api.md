@@ -16,7 +16,7 @@ pytest tests/api
 
 | | Local | Cloud Run (behind Identity-Aware Proxy) |
 |---|---|---|
-| Identity | `api.dev_user` (the header is ignored) | IAP's `X-Goog-Authenticated-User-Email: accounts.google.com:<email>` (`api.trust_iap_header: true`) |
+| Identity | `X-Dev-User: <email>` if sent (the app's "View as"), else `api.dev_user` | IAP's `X-Goog-Authenticated-User-Email: accounts.google.com:<email>` (`api.trust_iap_header: true`); `X-Dev-User` is ignored |
 | Role | `api.users[<email>].role` | same |
 
 Roles are assigned server-side, never by the request: **internal** (all clients), **broker** and **client** (only
@@ -28,7 +28,7 @@ scope to the engine; tenant filtering is enforced after the LLM by the SQL valid
 | `api.engine` | What answers | Use |
 |---|---|---|
 | `nl2sql` | Kalpan's fine-tuned engine (`nsh_pipeline.nl2sql.engine.ask`, section 4.2) | the product, once merged |
-| `golden` | the golden question's SQL run on the read-only warehouse | building and demoing the app before the LLM exists; internal users only (it has no tenant filter) |
+| `golden` | the golden question's SQL run on the read-only warehouse through Raj's guard (`guard.execute`: tenant filter, row cap, result checks) | building and demoing the app before the LLM exists, for every role (decision 146); without the semantic layer it falls back to internal users only |
 | `fake` | canned answers | tests (offline) |
 
 The API reads the engine's answer by field name (Kalpan's `Answer`), so swapping the engine changes nothing else.
@@ -68,9 +68,39 @@ Response (`status: ok`):
   "latency_ms": 2140.5,
   "cached": false,
   "reasons": [],
-  "error": null
+  "error": null,
+  "engine": "nl2sql",
+  "data_as_of": "2025-06-15",
+  "views": ["swipes_view"],
+  "measures": [{"column": "denial_rate", "expression": "AVG(CASE WHEN status = 'Denied' THEN 1.0 ELSE 0.0 END)",
+                "label": "swipe denial rate", "unit": "ratio"}],
+  "checks": [{"rule_id": "GUARD-STMT-001", "label": "read-only SELECT", "status": "passed", "detail": "…"},
+             {"rule_id": "GUARD-TENANT-001", "label": "tenant filter injected", "status": "applied", "detail": "…"},
+             {"rule_id": "RESULT-CELL-001", "label": "small cells checked", "status": "passed", "detail": "…"}],
+  "notes": [],
+  "suppressed_rows": 0,
+  "attempts": 1,
+  "steps": [{"name": "Understand", "status": "done", "ms": null}, {"name": "Plan", "status": "done", "ms": null},
+            {"name": "Generate SQL", "status": "done", "ms": 1830.2}, {"name": "Validate", "status": "done", "ms": 4.1},
+            {"name": "Execute", "status": "done", "ms": 35.0}, {"name": "Visualize", "status": "done", "ms": null},
+            {"name": "Narrate", "status": "done", "ms": null}],
+  "confidence": "high",
+  "confidence_reasons": ["every check passed on the first attempt"]
 }
 ```
+
+**Provenance** (`api/provenance.py`, decision 146) is read from the SQL and the guard's result, never from the LLM;
+the app's pipeline card and "Trust & governance" panel draw it:
+
+| Field | Meaning |
+|---|---|
+| `engine`, `data_as_of` | the engine that answered; the warehouse's as-of date |
+| `views` | governed views the SQL reads, in order of first use (CTEs excluded) |
+| `measures` | each computed output column, its SQL expression (resolved through CTEs) and the metric's label and unit |
+| `checks` | one pill per guard check: `passed`, `applied` (a rewrite: tenant filter, excluded orgs, row cap), `warning` (a result check), `blocked`; `detail` is the rule's summary. The fake engine has none |
+| `notes`, `suppressed_rows` | the guard's warnings and the small-cell rows it hid |
+| `steps` | the seven pipeline steps, each `done`, `stopped` (needs the user: clarify), `failed` or `skipped`, with the engine's latencies |
+| `confidence`, `confidence_reasons` | `high` or `medium` by a fixed rule on the checks (decision 147); null unless `ok` |
 
 Other statuses (same fields; no rows, chart `none`, no summary):
 
@@ -123,7 +153,7 @@ Firestore on Cloud Run).
 ## GET /health and GET /metrics
 
 ```json
-{"status": "ok", "engine": "nl2sql", "data_version": "data-v2.0",
+{"status": "ok", "engine": "nl2sql", "data_version": "data-v2.0", "data_as_of": "2025-06-15",
  "denial_model": {"version": "v20261204-174812-d665dfd", "model_name": "logistic_regression", "threshold": 0.4312,
                   "source": "registry:gcp"}}
 ```
@@ -161,7 +191,8 @@ Someone else's report answers 404. Scheduled runs: `python -m nsh_pipeline.api.r
 
 | Endpoint | Returns |
 |---|---|
-| `GET /whoami` | `{"user_id", "role", "client_ids", "can_predict"}`: what the app shows and which pages it offers |
+| `GET /whoami` | `{"user_id", "role", "client_ids", "can_predict", "clients_total", "clients_visible", "switchable_users"}`: what the app shows and which pages it offers. `switchable_users` (`{user_id, role, clients}`) lists the configured users for the local "View as" menu, and is empty when `api.trust_iap_header` is true (decision 148) |
+| `GET /catalog` | the semantic layer and warehouse the app's rail and catalog page show: `views` (name, domain, description, grain, tenant/time column, `columns` with PHI flags and units, `phi_columns`), `metrics`, `glossary`, `sources` (base tables with row counts), `domains` (views and report types per domain), `phi_fields`, `clients_total`, `data_as_of`, `first_month`, `last_month` (decision 149) |
 | `GET /predict/schema` | the features `/predict` accepts and, per categorical feature, the values the production model knows (`api.predict_roles` only) |
 
 ## Coming next (same owner)

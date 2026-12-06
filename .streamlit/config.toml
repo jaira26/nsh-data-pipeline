@@ -1,27 +1,25 @@
-# Streamlit theme for the NSH reporting app (src/nsh_pipeline/ui). Editorial "annual report" look:
-# warm paper, ink text, a serif for headlines, a mono for SQL and figures. Chart colours are the
-# validated categorical palette (blue, orange, green; colour-blind checked on this background).
+# Streamlit theme for the NSH reporting app (src/nsh_pipeline/ui). The look is NSH's design concept
+# (02-design-concept.html): these are its light tokens, so Streamlit's own widgets start from the same
+# colours. ui/theme.py carries the rest of the concept's CSS and swaps in the dark tokens when the
+# user presses the top bar's Theme button.
 [theme]
 base = "light"
-primaryColor = "#1f4e79"
-backgroundColor = "#fbf9f4"
-secondaryBackgroundColor = "#f1ede3"
-textColor = "#1b1d22"
-linkColor = "#1f4e79"
-borderColor = "#e2ddd1"
+primaryColor = "#2a78d6"
+backgroundColor = "#f9f9f7"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#0b0b0b"
+linkColor = "#2a78d6"
+borderColor = "#e1e0d9"
 showWidgetBorder = true
-baseRadius = "small"
-font = "'Public Sans':https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&display=swap"
-headingFont = "Fraunces:https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&display=swap"
-codeFont = "'IBM Plex Mono':https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap"
-headingFontWeights = [500, 500, 500, 600, 600, 600]
-chartCategoricalColors = ["#2a78d6", "#eb6834", "#1f9d74"]
-
-[theme.sidebar]
-backgroundColor = "#f4f0e6"
+baseRadius = "8px"
+baseFontSize = 14
+font = "sans-serif"
+codeFont = "monospace"
+chartCategoricalColors = ["#2a78d6", "#1baf7a", "#ec835a"]
 
 [client]
 toolbarMode = "minimal"
+showSidebarNavigation = false
 
 [browser]
 gatherUsageStats = false

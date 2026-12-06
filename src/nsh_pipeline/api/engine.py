@@ -1,20 +1,22 @@
-"""The question-answering engine behind /ask, and stand-ins until Kalpan's engine is merged.
+"""The question-answering engine behind /ask: Kalpan's text-to-SQL engine, or a stand-in.
 
 The API only needs `engine.ask(question, user, history=...)` returning an object with the fields of
 Kalpan's `Answer` (task assigner section 4.2): request_id, question, status (ok | clarify | refused |
-failed), clarification, sql_executed, columns, rows, row_count, model, model_digest, prompt_version,
-latency_ms, reasons, error. Fields are read by name, so the real `nsh_pipeline.nl2sql.engine` plugs in
-unchanged (`api.engine: nl2sql`).
+failed), clarification, intent, sql_generated, sql_executed, columns, rows, row_count, truncated, model,
+model_digest, prompt_version, guard, attempts, latency_ms, reasons, error. Fields are read by name, so
+`nsh_pipeline.nl2sql.engine` plugs in unchanged (`api.engine: nl2sql`).
 
 Stand-ins (`api.engine`):
     fake    canned answers, no database: the API tests (offline, like every test in this repo)
-    golden  answers the golden questions (evals/) by running their golden SQL on the read-only warehouse.
-            For building and demoing the app before the LLM exists; NOT the product. It has no SQL
-            validator, so it answers internal users only and refuses brokers and clients (no tenant filter).
+    golden  answers the golden questions (evals/) word for word with their golden SQL. The SQL runs through
+            Raj's guard (nsh_pipeline.guard.execute: validation, tenant filter, row cap, result checks), so
+            brokers and clients get their own clients' numbers. For running the app without an LLM
+            (laptops, the usability test); NOT the product. Without the guard it answers internal users only.
 """
 from __future__ import annotations
 
 import re
+import threading
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -39,9 +41,11 @@ class EngineAnswer:
     columns: list[str] = field(default_factory=list)
     rows: list[list[Any]] = field(default_factory=list)
     row_count: int = 0
+    truncated: bool = False
     model: str | None = None
     model_digest: str | None = None
     prompt_version: str | None = None
+    guard: dict | None = None
     attempts: int = 0
     latency_ms: float = 0.0
     tokens: dict | None = None
@@ -64,7 +68,17 @@ def answer_fields(answer) -> dict:
     out["rows"] = [list(row) for row in (out["rows"] or [])]
     out["row_count"] = int(out["row_count"] if out["row_count"] is not None else len(out["rows"]))
     out["reasons"] = list(out["reasons"] or [])
+    out["truncated"] = bool(out["truncated"])
+    out["guard"] = dict(out["guard"]) if isinstance(out["guard"], dict) else None
+    out["intent"] = dict(out["intent"]) if isinstance(out["intent"], dict) else None
     return out
+
+
+def guard_info(guarded) -> dict:
+    """Raj's GuardedResult -> the `guard` dict of Kalpan's Answer (same keys, so the API reads both alike)."""
+    return {"verdict": "pass" if guarded.verdict.ok else "block", "reasons": guarded.reasons,
+            "notes": guarded.notes, "rule_ids": guarded.rule_ids, "suppressed_rows": guarded.suppressed_rows,
+            "source": "nsh_pipeline.guard"}
 
 
 def normalize_question(text: str) -> str:
@@ -113,15 +127,24 @@ class FakeEngine:
 class GoldenEngine:
     """Answers golden questions with their golden SQL on the read-only warehouse (development stand-in)."""
     name = "golden"
+    MODEL = "golden-sql (no LLM)"
 
-    def __init__(self, questions: list[dict], connection, data_version: str | None = None, max_rows: int = 1000):
+    def __init__(self, questions: list[dict], connection, data_version: str | None = None, max_rows: int = 1000,
+                 *, layer=None, guard_settings: dict | None = None, as_of=None):
         self.by_question = {normalize_question(q["question"]): q for q in questions}
         self.golden_sql = {" ".join(q["golden_sql"].split()) for q in questions}
         self.examples = [q["question"] for q in questions[:5]]
         self.con, self.data_version, self.max_rows = connection, data_version, max_rows
+        self.layer, self.guard_settings, self.as_of = layer, guard_settings, as_of
+        self._lock = threading.Lock()  # one DuckDB connection, used by one request at a time
+
+    @property
+    def guarded(self) -> bool:
+        return self.guard_settings is not None and self.layer is not None
 
     @classmethod
-    def from_files(cls, questions_path, warehouse_path, data_version: str | None = None, max_rows: int = 1000):
+    def from_files(cls, questions_path, warehouse_path, data_version: str | None = None, max_rows: int = 1000,
+                   *, layer=None, guard_settings: dict | None = None, as_of=None):
         from nsh_pipeline.semantic.warehouse import connect
 
         path = Path(questions_path)
@@ -130,42 +153,83 @@ class GoldenEngine:
             questions = load_questions(path)
         else:
             questions = yaml.safe_load(path.read_text(encoding="utf-8"))["questions"]
-        return cls(questions, connect(warehouse_path), data_version=data_version, max_rows=max_rows)
+        return cls(questions, connect(warehouse_path), data_version=data_version, max_rows=max_rows, layer=layer,
+                   guard_settings=guard_settings, as_of=as_of)
+
+    def _common(self, question: str) -> dict:
+        return {"question": question, "model": self.MODEL, "prompt_version": None}
 
     def ask(self, question: str, user, *, history=None) -> EngineAnswer:
-        start = time.perf_counter()
-        common = {"question": question, "model": "golden-sql (no LLM)", "prompt_version": None}
-        if getattr(user, "role", None) != "internal":
-            return EngineAnswer(status="refused", reasons=["the golden stand-in has no tenant filter: internal "
-                                                           "users only until the SQL validator is connected"],
-                                **common)
+        start, common = time.perf_counter(), self._common(question)
+        if not self.guarded and getattr(user, "role", None) != "internal":
+            return EngineAnswer(status="refused", reasons=["the golden stand-in has no tenant filter without the "
+                                                           "SQL guard: internal users only"], **common)
         golden = self.by_question.get(normalize_question(question))
         if golden is None:
             examples = "; ".join(self.examples)
             return EngineAnswer(status="clarify", clarification="Until the LLM is connected I can answer the "
                                 f"evaluation questions word for word, for example: {examples}", **common)
-        return self._execute(golden["golden_sql"].strip(), start, common)
+        return self._execute(golden["golden_sql"].strip(), user, start, common)
 
-    def _execute(self, sql: str, start: float, common: dict) -> EngineAnswer:
+    def _execute(self, sql: str, user, start: float, common: dict) -> EngineAnswer:
+        def done(**fields) -> EngineAnswer:
+            return EngineAnswer(sql_generated=sql, attempts=1,
+                                latency_ms=round((time.perf_counter() - start) * 1000, 1), **common, **fields)
+
+        if self.guarded:
+            from nsh_pipeline.guard.execute import execute
+
+            t0 = time.perf_counter()
+            with self._lock:
+                guarded = execute(sql, user, self.layer, self.con, settings=self.guard_settings, as_of=self.as_of)
+            executed_ms = round((time.perf_counter() - t0) * 1000, 1)
+            fields = {"status": guarded.status, "sql_executed": guarded.sql_executed, "guard": guard_info(guarded),
+                      "intent": {"latency_ms": {"llm": 0.0, "validate": 0.0, "execute": executed_ms}}}
+            if guarded.status == "ok":
+                fields.update(columns=guarded.columns, rows=guarded.rows[: self.max_rows],
+                              row_count=guarded.row_count, truncated="RESULT-LIMIT-001" in guarded.rule_ids)
+            elif guarded.status == "clarify":
+                fields.update(clarification=" ".join(guarded.reasons))
+            elif guarded.status == "refused":
+                fields.update(reasons=guarded.reasons)
+            else:
+                fields.update(error=guarded.error or "; ".join(guarded.reasons))
+            return done(**fields)
         from nsh_pipeline.semantic.golden import run_query
 
-        result = run_query(self.con, sql)  # as written: an outer LIMIT could drop the query's ORDER BY
+        with self._lock:
+            result = run_query(self.con, sql)  # as written: an outer LIMIT could drop the query's ORDER BY
         rows = result["rows"]
-        return EngineAnswer(status="ok", sql_generated=sql, sql_executed=sql, columns=result["columns"],
-                            rows=rows[: self.max_rows], row_count=len(rows), attempts=1,
-                            latency_ms=round((time.perf_counter() - start) * 1000, 1), **common)
+        return done(status="ok", sql_executed=sql, columns=result["columns"], rows=rows[: self.max_rows],
+                    row_count=len(rows))
 
     def run_sql(self, sql: str, user, *, question: str = "") -> EngineAnswer:
-        """Re-run a saved report. Without the SQL validator, only golden SQL may run, for internal users."""
-        start = time.perf_counter()
-        common = {"question": question, "model": "golden-sql (no LLM)", "prompt_version": None}
-        if getattr(user, "role", None) != "internal":
-            return EngineAnswer(status="refused", reasons=["the golden stand-in re-runs reports for internal users "
-                                                           "only until the SQL validator is connected"], **common)
-        if " ".join(sql.split()) not in self.golden_sql:
-            return EngineAnswer(status="refused", reasons=["only golden SQL can be re-run until the SQL validator "
-                                                           "is connected"], **common)
-        return self._execute(sql.strip(), start, common)
+        """Re-run a saved report. With the guard any SQL is validated like a fresh answer; without it only
+        golden SQL may run, for internal users."""
+        start, common = time.perf_counter(), self._common(question)
+        if not self.guarded:
+            if getattr(user, "role", None) != "internal":
+                return EngineAnswer(status="refused", reasons=["the golden stand-in re-runs reports for internal "
+                                                               "users only without the SQL guard"], **common)
+            if " ".join(sql.split()) not in self.golden_sql:
+                return EngineAnswer(status="refused", reasons=["only golden SQL can be re-run without the SQL "
+                                                               "guard"], **common)
+        return self._execute(sql.strip(), user, start, common)
+
+
+def golden_guard(params: dict):
+    """(semantic layer, guard settings, as-of date) for the golden stand-in, or Nones without the guard."""
+    try:
+        from datetime import date
+
+        from nsh_pipeline.guard.settings import guard_settings
+        from nsh_pipeline.semantic.layer import load_semantic_layer
+
+        from nsh_pipeline.api.catalog import warehouse_info
+        as_of = warehouse_info(params).get("as_of_date")
+        return load_semantic_layer(), guard_settings(params), date.fromisoformat(as_of) if as_of else None
+    except Exception:  # noqa: BLE001 - no guard section or no semantic layer: the stand-in runs unguarded
+        return None, None, None
 
 
 def load_engine(settings: dict, params: dict):
@@ -181,9 +245,10 @@ def load_engine(settings: dict, params: dict):
         if not questions.exists():
             questions = Path(golden.get("source", "evals/golden_source.yaml"))
         warehouse = (params.get("warehouse") or {}).get("path", "data/warehouse/arp.duckdb")
+        layer, guard, as_of = golden_guard(params)
         return GoldenEngine.from_files(questions, warehouse, data_version=settings.get("data_version"),
-                                       max_rows=settings["max_rows"])
-    # Kalpan's engine (section 4.2: module-level ask(question, user, *, history=None) -> Answer). Not merged
-    # yet; adapt here once it is (e.g. map User to his UserContext).
+                                       max_rows=settings["max_rows"], layer=layer, guard_settings=guard,
+                                       as_of=as_of)
+    # Kalpan's engine (section 4.2): reads params.yaml -> llm, nl2sql, guard; runs SQL through Raj's guard.
     from nsh_pipeline.nl2sql import engine as nl2sql  # pragma: no cover
-    return nl2sql.load_engine(params) if hasattr(nl2sql, "load_engine") else nl2sql  # pragma: no cover
+    return nl2sql.load_engine(params)  # pragma: no cover
