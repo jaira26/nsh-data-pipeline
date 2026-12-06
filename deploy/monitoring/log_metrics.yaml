@@ -32,7 +32,7 @@ arp_api_latency_ms:
   bucketOptions:
     exponentialBuckets: {numFiniteBuckets: 24, growthFactor: 1.6, scale: 1}
 arp_deployments:
-  description: "Deployments of arp-api and arp-llm by status (deployed, skipped, failed, rolled_back), from deploy/deploy.sh and deploy/llm_deploy.sh"
+  description: "Deployments of arp-api, arp-llm and arp-ui by status (deployed, skipped, failed, rolled_back), from deploy/deploy.sh, deploy/llm_deploy.sh and deploy/ui_deploy.sh"
   filter: >-
     logName:"/logs/arp-deployments" AND jsonPayload.event="deployment"
   metricDescriptor:

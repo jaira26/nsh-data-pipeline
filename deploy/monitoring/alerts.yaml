@@ -24,7 +24,7 @@
   duration: 600s
 - displayName: "arp-api: deployment failed or rolled back"
   severity: ERROR
-  documentation: "deploy/deploy.sh or deploy/llm_deploy.sh (arp-llm) recorded failed or rolled_back. Runbook: docs/runbooks.md#deploy-failed"
+  documentation: "deploy/deploy.sh, deploy/llm_deploy.sh (arp-llm) or deploy/ui_deploy.sh (arp-ui) recorded failed or rolled_back. Runbook: docs/runbooks.md#deploy-failed"
   filter: >-
     metric.type = "logging.googleapis.com/user/arp_deployments" AND resource.type = "global"
     AND metric.labels.status = one_of("failed", "rolled_back")

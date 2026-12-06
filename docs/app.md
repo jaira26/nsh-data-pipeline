@@ -72,7 +72,7 @@ A footnote names the data version and date, the engine and the served denial mod
 
 | Piece | Cloud Run setting |
 |---|---|
-| App service (`arp-ui`) | `streamlit run src/nsh_pipeline/ui/app.py --server.port $PORT`, `ARP_API_URL` = the API service. The app forwards IAP's `X-Goog-Authenticated-User-Email` header to the API |
+| App service (`arp-ui`) | Private Cloud Run service from the API's image, `streamlit run src/nsh_pipeline/ui/app.py` (`deploy/ui_deploy.sh`, decision 191). `ARP_API_URL` = the API service, `ARP_API_AUTH=google`: every call carries a Google ID token from the app's identity `arp-ui-run` (audience `arp-api`). Open it with `gcloud run services proxy arp-ui --region us-east1`. Once IAP is in front, the app also forwards IAP's `X-Goog-Authenticated-User-Email` header |
 | API service (`arp-api`) | Running on Cloud Run ([deployment.md](deployment.md)). The production denial model is baked into the image (`REGISTRY_BACKEND=local`), so `/predict` needs no registry access. `api.trust_iap_header: true` once Identity-Aware Proxy is in front of the service (until then it stays false) |
 | Saved reports | `api.reports_file` locally; Firestore on Cloud Run (`api/firestore.py`, same methods as `ReportStore`; [deployment.md](deployment.md)) |
 | Schedules | Cloud Scheduler `arp-reports` → Cloud Run job `arp-reports` running `python -m nsh_pipeline.api.reports run-due` every hour at :05 UTC, SMTP password from Secret Manager (live) |
@@ -80,5 +80,6 @@ A footnote names the data version and date, the engine and the served denial mod
 ## Still to do (needs teammates)
 
 - **Free-form questions and the clarify turn:** need Kalpan's engine (`api.engine: nl2sql`).
-- **On Cloud Run:** IAP sign-in (Hiral). Firestore storage and Cloud Scheduler are live.
+- **On Cloud Run:** the app runs as `arp-ui` (private; demo day: `deploy/demo_day.sh on`). IAP sign-in is still
+  deferred (decision 174), so the role switch stays on. Firestore storage and Cloud Scheduler are live.
 - **Usability check** with 5 people once the app is deployed.

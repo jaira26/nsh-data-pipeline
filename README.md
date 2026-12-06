@@ -895,12 +895,15 @@ The Ask API runs on **Cloud Run** (`arp-api`, us-east1, authenticated) with the 
 | Observability | Cloud Monitoring dashboard **NSH ARP: serving (arp-api)**, log-based metrics from the audit lines, deployments and quality events, 7 email alerts (errors, p95 > 20 s, deployments, reports job, accuracy drop, leaks, drift), each with a runbook in [docs/runbooks.md](docs/runbooks.md) |
 | Deploy | `deploy/deploy.sh`: stage the production model → skip if already live → build and push → new revision with **no traffic** → smoke test `/health` (model version) and `/predict` → 100 % traffic → smoke test again → **automatic rollback** if it fails |
 | Record | `reports/deploy/deployment.json` + `history.jsonl`, Cloud Logging (`arp-deployments`), an alert email on failure or rollback |
+| Reporting app | `arp-ui`: Het's Streamlit app from the API's image, private (ID tokens; open with `gcloud run services proxy arp-ui`); `deploy/ui_deploy.sh` after every API deploy → candidate → smoke (**the app asks demo question 1**) → 100 % → rollback |
+| Demo day | `deploy/demo_day.sh on`: min instances 1 on the API, LLM and app, warm-up every 5 minutes, the 7 demo answers cached, previous revisions tagged for a one-command rollback; `off` afterwards |
 | CD | `.github/workflows/deploy.yml`: deploys when the model pipeline on `main` **promotes** a model, when serving code changes on `main`, or by hand; pull requests run lint and tests (label `deploy-test` for a full deploy from the branch). Keyless, like phase 2 |
 | Cost | scale to zero, at most 3 instances, 10 newest images kept, 50 USD budget alert |
 
 ```bash
 GCP_PROJECT_ID=nsh-capstone-hiral bash deploy/setup.sh     # infrastructure (once; safe to re-run)
 GCP_PROJECT_ID=nsh-capstone-hiral bash deploy/deploy.sh    # deploy production by hand (CI does it automatically)
+GCP_PROJECT_ID=nsh-capstone-hiral bash deploy/demo_day.sh on   # demo day (off afterwards)
 curl -H "Authorization: Bearer $(gcloud auth print-identity-token)" \
   "$(gcloud run services describe arp-api --region us-east1 --format 'value(status.url)')/health"
 ```
@@ -909,7 +912,7 @@ Runs: [Deploy workflow](https://github.com/jaira26/nsh-data-pipeline/actions/wor
 
 Final-phase runs: [rollback test](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47680931085) (red on purpose), [nightly eval](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47682870460), [monitor and retrain, drifted month](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47687131683), [baseline month](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47688577142).
 
-Tests: `pytest tests/deploy tests/registry tests/retraining`. Decisions: rows 156–174 and 187–189 in [docs/decisions.md](docs/decisions.md).
+Tests: `pytest tests/deploy tests/registry tests/retraining`. Decisions: rows 156–174, 187–189 and 191 in [docs/decisions.md](docs/decisions.md).
 
 ---
 

@@ -274,6 +274,31 @@ deploy:
     smoke_max_seconds: 180         # a one-line SQL prompt must answer within this, cold start included
     ask_timeout_seconds: 240       # the API's /ask with the nl2sql engine on CPU (smoke test before switching)
     record_file: reports/deploy/llm_deployment.json
+  ui:                              # final phase (Hiral): the reporting app (Het's Streamlit app) on Cloud Run (deploy/ui_deploy.sh)
+    service: arp-ui                # same image as the live arp-api revision, command `streamlit run` (decision 191)
+    runtime_service_account: arp-ui-run   # one role: run.invoker on arp-api (the app calls it with an ID token)
+    audience: arp-ui               # custom audience: one CI token works at the candidate and the live URL
+    api_audience: arp-api          # the app's ID token for the API (arp-api's custom audience)
+    cpu: 1
+    memory: 2Gi
+    min_instances: 0               # demo day: 1 (deploy/demo_day.sh on)
+    max_instances: 2               # cost cap
+    concurrency: 40                # one websocket per open browser tab
+    timeout_seconds: 3600          # a websocket session lasts at most this long, then the browser reconnects
+    smoke_ask_timeout_seconds: 300 # the app asks demo question 1 through the live API (the LLM on CPU, cold)
+    record_file: reports/deploy/ui_deployment.json
+  demo:                            # demo day (deploy/demo_day.sh, docs/runbooks.md): warm services, cached answers
+    warmup_schedule: "*/5 * * * *" # Cloud Scheduler: every 5 minutes, ping the app and re-ask each demo question
+    warmup_service_account: arp-warmup   # one role: run.invoker on arp-api and arp-ui
+    min_instances: 1               # on arp-api, arp-llm and arp-ui while demo mode is on
+    questions:                     # the 7 demo questions (golden questions the 1.5B model answers); #1 = app smoke test
+      - "What was the medical loss ratio by state for the first half of 2025?"
+      - "What is the swipe denial rate for each service category?"
+      - "Produce the monthly MLR report for the first half of 2025: member months, premium, claims paid, premium PMPM, claims PMPM and medical loss ratio for each month."
+      - "What was the swipe denial rate in each month?"
+      - "What is the substantiation rate by service category?"
+      - "How many open claims are in each aging bucket?"
+      - "What is the SLA breach rate by priority?"
 
 # Final phase (Jairaghavendra): ARP warehouse, golden questions and fine-tuning data. See docs/semantic_layer.md.
 warehouse:
