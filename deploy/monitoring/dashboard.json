@@ -387,13 +387,80 @@
       {
         "xPos": 0,
         "yPos": 80,
+        "width": 24,
+        "height": 16,
+        "widget": {
+          "title": "Quality checks failed (accuracy drop, leak, drift)",
+          "xyChart": {
+            "dataSets": [
+              {
+                "plotType": "STACKED_BAR",
+                "minAlignmentPeriod": "3600s",
+                "timeSeriesQuery": {
+                  "timeSeriesFilter": {
+                    "filter": "metric.type=\"logging.googleapis.com/user/arp_quality\" resource.type=\"global\" metric.label.\"result\"=\"failed\"",
+                    "aggregation": {
+                      "alignmentPeriod": "3600s",
+                      "perSeriesAligner": "ALIGN_SUM",
+                      "crossSeriesReducer": "REDUCE_SUM",
+                      "groupByFields": [
+                        "metric.label.\"check\"",
+                        "metric.label.\"model\""
+                      ]
+                    }
+                  }
+                }
+              }
+            ],
+            "yAxis": {
+              "scale": "LINEAR"
+            }
+          }
+        }
+      },
+      {
+        "xPos": 24,
+        "yPos": 80,
+        "width": 24,
+        "height": 16,
+        "widget": {
+          "title": "Quality checks by result (nightly eval + monitoring)",
+          "xyChart": {
+            "dataSets": [
+              {
+                "plotType": "STACKED_BAR",
+                "minAlignmentPeriod": "3600s",
+                "timeSeriesQuery": {
+                  "timeSeriesFilter": {
+                    "filter": "metric.type=\"logging.googleapis.com/user/arp_quality\" resource.type=\"global\"",
+                    "aggregation": {
+                      "alignmentPeriod": "3600s",
+                      "perSeriesAligner": "ALIGN_SUM",
+                      "crossSeriesReducer": "REDUCE_SUM",
+                      "groupByFields": [
+                        "metric.label.\"result\""
+                      ]
+                    }
+                  }
+                }
+              }
+            ],
+            "yAxis": {
+              "scale": "LINEAR"
+            }
+          }
+        }
+      },
+      {
+        "xPos": 0,
+        "yPos": 96,
         "width": 48,
         "height": 8,
         "widget": {
           "title": "About this dashboard",
           "text": {
             "format": "MARKDOWN",
-            "content": "Created by `deploy/observability.sh` (docs/deployment.md, Observability). Alerts: server errors, slow responses, failed or rolled-back deployments, failed reports job; each links to docs/runbooks.md. LLM tokens and GPU tiles are added with the `arp-llm` service (GPU quota pending, decision 164). Cost: the 50 USD budget alert covers the whole project."
+            "content": "Created by `deploy/observability.sh` (docs/deployment.md, Observability). Alerts: server errors, p95 latency above 20 s, failed or rolled-back deployments (arp-api and arp-llm), failed reports job, accuracy drop, leaks and drift (quality events from the nightly eval and monitoring); each links to docs/runbooks.md. The LLM service `arp-llm` (CPU, decision 187) has its own Cloud Run metrics. Cost: the 50 USD budget alert covers the whole project."
           }
         }
       }

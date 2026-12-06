@@ -147,6 +147,16 @@ jobs:
             echo "denial_code=$denial_code"
           } | tee -a "$GITHUB_OUTPUT"
 
+      # Quality events -> Cloud Logging (log arp-quality) -> alerts "NSH: accuracy drop" and "NSH: drift detected".
+      - name: Quality events (accuracy drop, drift) for the alerts
+        if: always() && env.READ_ONLY != '1' && steps.prod.outputs.period != ''
+        env:
+          PERIOD: ${{ steps.prod.outputs.period }}
+        run: |
+          python -m nsh_pipeline.deploy.quality monitoring --decision "reports/monitoring/$PERIOD/decision.json" --model llm
+          python -m nsh_pipeline.deploy.quality monitoring --decision "reports/monitoring/denial/$PERIOD/decision.json" \
+            --model denial
+
       - name: 3 Denial model retraining (retraining.run, with its guards)
         id: retrain
         env:

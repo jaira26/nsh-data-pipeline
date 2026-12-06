@@ -5,9 +5,9 @@
 #   GCP_PROJECT_ID=nsh-capstone-hiral bash deploy/observability.sh
 #   DRY_RUN=1 GCP_PROJECT_ID=nsh-capstone-hiral bash deploy/observability.sh
 #
-#   1 log-based metrics   deploy/monitoring/log_metrics.yaml (audit lines + deployment records)   create or update
+#   1 log-based metrics   deploy/monitoring/log_metrics.yaml (audit lines, deployments, quality)   create or update
 #   2 email channel(s)    one per address in the Secret Manager secret alert-email-to (no address in the repo)
-#   3 alert policies      deploy/monitoring/alerts.yaml                                        create the missing ones
+#   3 alert policies      deploy/monitoring/alerts.yaml                                        create or update
 #   4 dashboard           deploy/monitoring/dashboard.json                                     create or update
 set -euo pipefail
 export CLOUDSDK_CORE_DISABLE_PROMPTS=1
@@ -83,9 +83,14 @@ for i, a in enumerate(alerts):
 PYEOF
 for file in "$TMP"/alert_*.json; do
   display="$(cat "${file%.json}.name")"
-  if [[ -n "$(gcloud monitoring policies list --project "$PROJECT" --filter "displayName=\"$display\"" \
-      --format 'value(name)' 2>/dev/null)" ]]; then
-    echo "  exists: $display"
+  existing="$(gcloud monitoring policies list --project "$PROJECT" --filter "displayName=\"$display\"" \
+      --format 'value(name)' 2>/dev/null | head -1)"
+  if [[ -n "$existing" && ${#CHANNELS[@]} -gt 0 ]]; then
+    # Keep thresholds and text in step with alerts.yaml (only when the email channels are known, so an update
+    # never drops them).
+    run gcloud monitoring policies update "$existing" --policy-from-file "$file" --project "$PROJECT" --quiet
+  elif [[ -n "$existing" ]]; then
+    echo "  exists: $display (not updated: no email channels known)"
   else
     # A log-based metric created a moment ago can take a minute to be usable in a policy: retry once.
     run gcloud monitoring policies create --policy-from-file "$file" --project "$PROJECT" --quiet \

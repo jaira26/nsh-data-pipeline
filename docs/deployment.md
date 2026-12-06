@@ -57,7 +57,7 @@ FINETUNERS="user:a@example.com" GCP_PROJECT_ID=... bash deploy/setup.sh   # opti
 | 9 | Vertex AI fine-tuning: bucket `gs://nsh-capstone-hiral-vertex` (us-central1) and job identity `nsh-finetune`; CI (+ `FINETUNERS`) may submit jobs | the job may use its bucket and write logs, nothing else; submitters may act as `nsh-finetune` only |
 | 10 | Firestore database `(default)` (Native, us-east1); job identity `arp-reports-run` | `datastore.user` for `arp-api-run` and `arp-reports-run` only |
 | 11 | Cloud Run job `arp-reports` + Cloud Scheduler job `arp-reports` (every hour at :05 UTC) with identity `arp-scheduler` | the job may read only the `smtp-password` secret; the scheduler may only start this job |
-| 12 | Observability (`deploy/observability.sh`): 3 log-based metrics, email channel(s), 4 alert policies, the dashboard | recipients come from the `alert-email-to` secret; no address in the repo |
+| 12 | Observability (`deploy/observability.sh`): 4 log-based metrics, email channel(s), 7 alert policies, the dashboard | recipients come from the `alert-email-to` secret; no address in the repo |
 | 13 | LLM service: identity `arp-llm-run`, placeholder service `arp-llm` (until the first LLM deploy) with custom audience `arp-llm`, CI may act as `arp-llm-run` | `--no-allow-unauthenticated`; `run.invoker` only for `arp-api-run`, `arp-reports-run` and CI; `arp-llm-run` has no roles |
 
 The GCP project, Workload Identity Federation and the alert secrets come from phase 2
@@ -253,16 +253,20 @@ when an alert fires: [runbooks.md](runbooks.md).
 |---|---|
 | Requests, status classes, latency p50 / p95 / p99, instances, CPU, memory, billable time | Cloud Run's built-in metrics |
 | Requests by endpoint + status + role, latency by endpoint, feedback up / down | log-based metrics `arp_api_events` and `arp_api_latency_ms` from the API's audit lines (one JSON line per request) |
-| Deployments by status | log-based metric `arp_deployments` from the deploy records (log `arp-deployments`) |
+| Deployments by status and service | log-based metric `arp_deployments` from the deploy records (log `arp-deployments`, `arp-api` and `arp-llm`) |
+| Quality: accuracy drop, leaks, drift | log-based metric `arp_quality` from `deploy/quality.py` (log `arp-quality`): one event per check from the nightly eval (llm-ci.yml, main and nightly) and from monitor-and-retrain's monitoring step; passed checks too, so the dashboard shows the history |
 | Scheduled reports job runs by result | Cloud Run job metrics |
 | Traces | Cloud Run's request logs carry the trace id; every audit line has the API's `request_id` |
 
 | Alert | Fires when | Runbook |
 |---|---|---|
 | `arp-api: server errors` | more than 5 responses with 5xx in 5 minutes | [API errors](runbooks.md#api-errors) |
-| `arp-api: slow responses` | p95 latency above 10 s for 10 minutes | [API slow](runbooks.md#api-slow) |
+| `arp-api: slow responses` | p95 latency above 20 s for 10 minutes (the latency target) | [API slow](runbooks.md#api-slow) |
 | `arp-api: deployment failed or rolled back` | the deploy record says `failed` or `rolled_back` | [Deploy failed](runbooks.md#deploy-failed) |
 | `arp-reports: scheduled reports job failed` | a job execution failed | [Reports job failed](runbooks.md#reports-job-failed) |
+| `NSH: accuracy drop` | the nightly eval gate or monitoring found an accuracy drop past its limit (LLM or denial model) | [Accuracy drop](runbooks.md#accuracy-drop) |
+| `NSH: leak in answers (PHI or other tenant)` | the eval found `phi_leaks` or `tenant_leaks` above 0 | [Leak](runbooks.md#leak) |
+| `NSH: drift detected` | monitoring found data, schema or question drift (LLM) or severe drift (denial model) | [Drift](runbooks.md#drift) |
 
 Alerts go by email to the addresses in the Secret Manager secret `alert-email-to` (the same recipients as the
 pipeline alerts); the budget alert goes to the billing admins. LLM deployments write to the same `arp-deployments`
