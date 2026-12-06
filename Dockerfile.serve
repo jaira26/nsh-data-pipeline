@@ -1,0 +1,49 @@
+# Serving image (phase 3): the Ask API with the production denial model baked in. See docs/deployment.md.
+# Build context = repo root. build/serve/ comes from the stage step, so run that first:
+#
+#   python -m nsh_pipeline.deploy.stage --out build/serve
+#   docker build -f Dockerfile.serve -t arp-api:local .
+#   docker run --rm -p 8080:8080 arp-api:local          # then: curl localhost:8080/health
+#
+# No credentials and no gcloud inside: the model is a local registry in the image (REGISTRY_BACKEND=local).
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    MPLBACKEND=Agg \
+    HOME=/tmp \
+    PORT=8080 \
+    REGISTRY_BACKEND=local
+
+# libgomp1: LightGBM
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# 1. Dependencies only (pinned in pyproject.toml): this layer is reused until pyproject.toml changes.
+COPY pyproject.toml ./
+RUN python -c "import tomllib; print('\n'.join(tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']))" \
+        > /tmp/requirements.txt \
+    && pip install -r /tmp/requirements.txt
+
+# 2. Our code, settings and golden questions.
+COPY src ./src
+RUN pip install --no-deps .
+COPY params.yaml ./
+COPY evals ./evals
+
+# 3. The staged production model (+ warehouse): changes with every promotion, so it comes last.
+COPY build/serve/ ./
+
+# Non-root; the API writes feedback and saved reports under data/api/.
+RUN useradd --uid 10001 --no-create-home app && mkdir -p data/api && chown -R app /app/data
+USER app
+
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/health' % os.environ['PORT'], timeout=4)"
+
+# Cloud Run sets PORT; listen on all interfaces inside the container.
+CMD ["sh", "-c", "exec python -m nsh_pipeline.api.app --params params.yaml --host 0.0.0.0 --port ${PORT}"]
