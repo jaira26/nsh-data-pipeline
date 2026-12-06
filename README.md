@@ -76,18 +76,20 @@ model is better ([docs/scoring.md](docs/scoring.md), [docs/monitoring.md](docs/m
 
 **Where it runs today:**
 
-- **Locally.** `streamlit run src/nsh_pipeline/ui/app.py` starts the app with the API in-process.
+- **Locally.** `streamlit run src/nsh_pipeline/ui/app.py` starts the app with the API in-process. Its default engine
+  is `golden` (`params.yaml → api.engine`): it answers the golden questions with their golden SQL, through the same
+  guard and roles, so the app and saved reports work without a model. `api.engine: nl2sql` switches to the LLM, and
   `docker compose -f docker-compose.llm.yaml up` runs Ollama with the LLM next to the API.
 - **On GCP.** The Ask API runs on Cloud Run (`arp-api`, us-east1) with the production denial model baked into the
   image, Firestore for saved reports, and an hourly scheduled-reports job. The LLM runs on its own private Cloud Run
-  service (`arp-llm`), CPU only, because the project has no GPU quota ([docs/deployment.md](docs/deployment.md),
-  decisions 164 and 187). Access is Cloud Run IAM for now; Identity-Aware Proxy is deferred (decision 174).
+  service (`arp-llm`), CPU only, because the Cloud Run GPU quota was denied (decisions 164 and 187). The LLM deploy
+  has switched the live API to it (`switch_api`, decision 189), so `/ask` on Cloud Run is answered by the base model
+  ([docs/deployment.md](docs/deployment.md)). Access is Cloud Run IAM for now; Identity-Aware Proxy is deferred
+  (decision 174).
 - **The LLM is not fine-tuned yet.** The selected model is the base `qwen2.5-coder:1.5b` (`params.yaml → llm.model`).
-  Google denied the GPU quota, so fine-tuning runs on Northeastern's student GPU service, and the export is registered
-  once it is uploaded ([docs/finetuning.md](docs/finetuning.md), decision 187). The API's default engine is still
-  `golden` (`params.yaml → api.engine`): it answers the golden questions with their golden SQL, through the same guard
-  and roles, so the app, saved reports and deployment can be tested end to end. `api.engine: nl2sql` switches to the
-  LLM; on Cloud Run the LLM deploy does that with `switch_api` (decision 189).
+  Fine-tuning runs in the project as a Vertex AI job on a Spot T4 GPU (decision 190), and a fine-tuned model is
+  promoted and deployed only if it passes the eval, adversarial and fairness gates ([docs/finetuning.md](docs/finetuning.md),
+  decision 188).
 - **First LLM numbers.** The untuned 1.5B model answers 50% of the 40 validation questions correctly (execution
   accuracy), with 80% valid SQL and a p95 latency of 3.4 s (`reports/finetune/selection.json`). That is below the
   85% target, and the fine-tuned model must beat it. The CI eval gate and the fairness report still run on the
@@ -96,12 +98,12 @@ model is better ([docs/scoring.md](docs/scoring.md), [docs/monitoring.md](docs/m
 
 ### Scoping → final project
 
-What the vendor scoping plan proposed, and what is merged on `main` (decision 191).
+What the vendor scoping plan proposed, and what is merged on `main` (decision 193).
 
 | Area | Scoping plan proposed | Built in the final phase | Same as planned? |
 |---|---|---|---|
 | Question → answer flow | Understand → plan → generate → validate → compute → visualize and narrate, orchestrated with LangGraph | A fixed Python pipeline: pick views → prompt → LLM → guard → execute → one repair → plan ([docs/nl2sql.md](docs/nl2sql.md)) | Same flow, simpler orchestration |
-| LLM | Claude on AWS Bedrock | An open-source Qwen2.5-Coder model in Ollama; every answer records the model's name and digest. No API key, and no data leaves the project. Selected: base `qwen2.5-coder:1.5b`; LoRA fine-tuning on Northeastern's student GPU service, because GCP denied the GPU quota (decisions 164 and 187) | Changed on purpose (the course requires an open-source LLM) |
+| LLM | Claude on AWS Bedrock | An open-source Qwen2.5-Coder model in Ollama; every answer records the model's name and digest. No API key, and no data leaves the project. Selected: base `qwen2.5-coder:1.5b`; LoRA fine-tuning as a Vertex AI Spot T4 job (decision 190), no fine-tuned model registered yet | Changed on purpose (the course requires an open-source LLM) |
 | Query language and database | MongoDB aggregation on MongoDB | One read-only SQL `SELECT` (DuckDB) over a warehouse built from the processed tables and versioned with DVC; the raw data keeps MongoDB's document shape | Changed on purpose |
 | Semantic layer | ~40 views, ~60 metrics, 74 glossary terms | 15 governed views, 71 metrics, 78 glossary terms in `semantic_layer/*.yaml`, tested against the database ([docs/semantic_layer.md](docs/semantic_layer.md)) | Built, with fewer views |
 | Evaluation set | Prompts with golden outputs, split 60/20/20 by domain and difficulty; adversarial prompts | 218 golden questions across 7 domains (risk included), 60/20/20; 30 adversarial prompts asked as several roles ([docs/llm_validation.md](docs/llm_validation.md)) | Same |
@@ -111,7 +113,7 @@ What the vendor scoping plan proposed, and what is merged on `main` (decision 19
 | Saved and scheduled reports | Postgres; replaces the weekly KPI email | Saved reports keep their SQL and re-run through the guard; schedules are emailed. Firestore and Cloud Scheduler on GCP, JSON files locally | Same feature, Firestore instead of Postgres |
 | Answer cache | Redis | An in-process cache keyed by question, role, client scope, engine and data version ([docs/api.md](docs/api.md)) | Simpler |
 | Login, roles, audit | OIDC identity provider, server-side RBAC, audit log | Roles and client scope mapped on the server, audit line per request; Cloud Run IAM in front of the API. Identity-Aware Proxy is supported in code (`api.trust_iap_header`) but deferred (decision 174) | Partly: IAP deferred |
-| Hosting | AWS ECS or GCP Cloud Run | GCP Cloud Run: infrastructure as code, deploys with smoke tests and automatic rollback, scale to zero, a $50 budget alert ([docs/deployment.md](docs/deployment.md)). The LLM service `arp-llm` runs on CPU (no GPU quota); the app is not on Cloud Run yet | Same provider; CPU instead of GPU |
+| Hosting | AWS ECS or GCP Cloud Run | GCP Cloud Run: infrastructure as code, deploys with smoke tests and automatic rollback, scale to zero, a $50 budget alert ([docs/deployment.md](docs/deployment.md)). The LLM service `arp-llm` runs on CPU (the Cloud Run GPU quota was denied) and the live API is switched to it; the app is not on Cloud Run yet | Same provider; CPU instead of GPU |
 | Monitoring and retraining | CI/CD with an eval gate, monitoring, cost tracking | GitHub Actions for lint, tests, eval, deploy, and daily monitor-and-retrain; Cloud Monitoring dashboard and alerts; runbooks ([docs/monitoring.md](docs/monitoring.md), [docs/runbooks.md](docs/runbooks.md)) | Same |
 | Model training | "ARP does not train a model" | LLM fine-tuning code (LoRA, MLflow tracking, selection against untuned baselines) and an LLM fairness gate ([docs/finetuning.md](docs/finetuning.md), [docs/llm_fairness.md](docs/llm_fairness.md)) | Extended on purpose (course change) |
 | Predictive risk scoring | Out of scope (future work) | The phase-2 denial model in the product: `swipe_risk` view, `/predict`, drift monitoring, guarded retraining ([docs/scoring.md](docs/scoring.md), [docs/retraining.md](docs/retraining.md)) | Pulled forward on purpose |
@@ -716,7 +718,7 @@ as the denial-risk feature:
 Every `dvc repro` regenerates the charts under `reports/model/`, so since the data-v2.0 rerun
 ([#49](https://github.com/jaira26/nsh-data-pipeline/pull/49)) they show the product model. The tables in
 sections 18–21 are the `data-v1.1` experiment. The clean-data bias charts from the experiment are kept in
-`docs/model_bias/clean/` (decision 190).
+`docs/model_bias/clean/` (decision 192).
 
 ## 18. Model training, tuning & selection (phase-2 experiment)
 
