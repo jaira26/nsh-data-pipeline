@@ -504,8 +504,8 @@ finetune:
     region: us-central1
     machine_type: g2-standard-8
     accelerator: NVIDIA_L4
-    staging_bucket: ""             # gs://<bucket> in the existing project (Hiral's infrastructure)
-    service_account: ""
+    staging_bucket: gs://nsh-capstone-hiral-vertex   # created by deploy/setup.sh step 9 (Hiral)
+    service_account: nsh-finetune@nsh-capstone-hiral.iam.gserviceaccount.com   # job identity: this bucket + logs only
   mlflow: {experiment: nsh-llm-finetune}
 
 # Denial-model retraining loop (final phase, Kalpan). See docs/retraining.md.
