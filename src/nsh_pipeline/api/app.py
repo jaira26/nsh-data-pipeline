@@ -11,6 +11,8 @@
     POST /predict                 swipe features -> denial probability and decision (production denial model)
     GET  /predict/schema          the features /predict accepts and the categories the model knows
     POST /feedback                thumbs up / down on an answer
+    GET  /whoami                  the signed-in user, role, client scope (and, locally, users to switch to)
+    GET  /catalog                 governed views, metrics, glossary, source tables (the app's data awareness)
     GET  /health, GET /metrics
 
 Every request is tied to a user (auth.py) and writes one audit line (observability.py). Settings:
@@ -32,14 +34,16 @@ from fastapi.responses import Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from nsh_pipeline.api.auth import AuthError, User, load_users, resolve_user
+from nsh_pipeline.api.catalog import build_catalog
 from nsh_pipeline.api.denial import load_denial_model
 from nsh_pipeline.api.engine import EngineAnswer, answer_fields, load_engine, normalize_question
 from nsh_pipeline.api.observability import AnswerCache, Metrics, audit_line
 from nsh_pipeline.api.presentation import present
+from nsh_pipeline.api.provenance import checks_from_guard, confidence, pipeline_steps, sql_measures, sql_views
 from nsh_pipeline.api.reports import ReportStore, new_report, next_run, utc_now
 from nsh_pipeline.api.schemas import (
     AskRequest, AskResponse, FeedbackRequest, FeedbackResponse, HealthResponse, PredictRequest, PredictResponse,
-    PredictSchema, ReportTemplate, SavedReport, SaveReportRequest, Schedule,
+    PredictSchema, ReportTemplate, SavedReport, SaveReportRequest, Schedule, WhoAmI,
 )
 from nsh_pipeline.config import load_params
 
@@ -92,18 +96,45 @@ def _ms(start: float) -> float:
     return round((time.perf_counter() - start) * 1000, 1)
 
 
-def build_response(answer, question: str, start: float, settings: dict, data_version: str | None) -> AskResponse:
-    """The /ask response for an engine answer: rows capped, chart and checked summary for ok answers."""
+class Context:
+    """What every response shares: data version, engine, and the semantic layer's views and metrics."""
+
+    def __init__(self, settings: dict, engine, catalog: dict | None = None):
+        catalog = catalog or {}
+        self.data_version = settings.get("data_version") or getattr(engine, "data_version", None)
+        self.engine_name = getattr(engine, "name", None) or settings.get("engine")
+        as_of = getattr(engine, "as_of", None)
+        self.data_as_of = (as_of.isoformat() if hasattr(as_of, "isoformat") else as_of) or catalog.get("data_as_of")
+        self.governed = {v["name"] for v in catalog.get("views") or []} or None
+        self.metrics = {m["name"]: m for m in catalog.get("metrics") or []}
+        self.catalog = catalog
+
+
+def build_response(answer, question: str, start: float, settings: dict, context: Context,
+                   role: str = "internal") -> AskResponse:
+    """The /ask response for an engine answer: rows capped; chart, checked summary and provenance."""
     fields = answer_fields(answer)
+    status = fields["status"]
     rows = fields["rows"][: settings["max_rows"]]
-    chart, summary = present(fields["columns"], rows, fields["row_count"]) if fields["status"] == "ok" \
+    chart, summary = present(fields["columns"], rows, fields["row_count"]) if status == "ok" \
         else ({"type": "none"}, None)
+    guard = fields["guard"] or {}
+    checks = checks_from_guard(fields["guard"], role, status)
+    suppressed = int(guard.get("suppressed_rows") or 0)
+    truncated = fields["truncated"] or fields["row_count"] > len(rows)
+    source_sql = fields["sql_generated"] or fields["sql_executed"]
+    level, reasons = confidence({**fields, "truncated": truncated}, checks, suppressed)
     return AskResponse(
-        request_id=fields["request_id"] or uuid.uuid4().hex, question=question, status=fields["status"],
+        request_id=fields["request_id"] or uuid.uuid4().hex, question=question, status=status,
         clarification=fields["clarification"], sql=fields["sql_executed"], columns=fields["columns"], rows=rows,
-        row_count=fields["row_count"], truncated=fields["row_count"] > len(rows), chart=chart, summary=summary,
+        row_count=fields["row_count"], truncated=truncated, chart=chart, summary=summary,
         model=fields["model"], model_digest=fields["model_digest"], prompt_version=fields["prompt_version"],
-        data_version=data_version, latency_ms=_ms(start), reasons=fields["reasons"], error=fields["error"])
+        data_version=context.data_version, latency_ms=_ms(start), reasons=fields["reasons"], error=fields["error"],
+        engine=context.engine_name, data_as_of=context.data_as_of, views=sql_views(source_sql, context.governed),
+        measures=sql_measures(source_sql, fields["columns"], context.metrics) if status == "ok" else [],
+        checks=checks, notes=list(guard.get("notes") or []), suppressed_rows=suppressed,
+        attempts=int(fields["attempts"] or 0), steps=pipeline_steps(fields, checks), confidence=level,
+        confidence_reasons=reasons)
 
 
 def run_saved_sql(engine, report: dict, user) -> object:
@@ -120,14 +151,15 @@ def run_saved_sql(engine, report: dict, user) -> object:
 def build_runner(settings: dict, engine):
     """run_report(report) -> /ask-shaped dict, as the report's owner (for scheduled runs)."""
     users = load_users(settings["users"])
-    data_version = getattr(engine, "data_version", None) or settings.get("data_version")
+    context = Context(settings, engine)
 
     def run_report(report: dict) -> dict:
         owner = users.get(report["owner"])
         if owner is None:
             return {"status": "refused", "reasons": [f"{report['owner']} no longer has a role"]}
         answer = run_saved_sql(engine, report, owner)
-        return build_response(answer, report["question"], time.perf_counter(), settings, data_version).model_dump()
+        return build_response(answer, report["question"], time.perf_counter(), settings, context,
+                              owner.role).model_dump()
 
     return run_report
 
@@ -139,16 +171,19 @@ def _saved(report: dict) -> SavedReport:
     return SavedReport(**{k: v for k, v in report.items() if k in SavedReport.model_fields}, next_run_at=upcoming)
 
 
-def create_app(settings: dict, engine, denial_model=None, feedback_store=None, report_store=None) -> FastAPI:
-    """The FastAPI app; engine, denial model and stores are injected (tests pass fakes)."""
+def create_app(settings: dict, engine, denial_model=None, feedback_store=None, report_store=None,
+               catalog: dict | None = None) -> FastAPI:
+    """The FastAPI app; engine, denial model, stores and catalog are injected (tests pass fakes)."""
     users = load_users(settings["users"])
     cache = AnswerCache(settings["cache_ttl_seconds"], settings["cache_max_entries"])
     metrics = Metrics()
     feedback_store = feedback_store or FeedbackStore(settings["feedback_file"])
     report_store = report_store or ReportStore(settings["reports_file"])
-    data_version = getattr(engine, "data_version", None) or settings.get("data_version")
-    engine_name = getattr(engine, "name", type(engine).__name__)
     templates = [ReportTemplate(**t) for t in settings.get("report_templates") or []]
+    if catalog is None:  # semantic layer only (no warehouse): what tests and a bare API get
+        catalog = build_catalog({}, settings.get("report_templates") or [], info={})
+    context = Context(settings, engine, catalog)
+    data_version, engine_name = context.data_version, context.engine_name
 
     app = FastAPI(title="NSH Agentic Reporting Platform: Ask API", version="1.1")
     app.state.metrics, app.state.cache, app.state.reports = metrics, cache, report_store
@@ -176,17 +211,26 @@ def create_app(settings: dict, engine, denial_model=None, feedback_store=None, r
 
     @app.get("/health", response_model=HealthResponse)
     def health() -> HealthResponse:
-        return HealthResponse(engine=engine_name, data_version=data_version,
+        return HealthResponse(engine=engine_name, data_version=data_version, data_as_of=context.data_as_of,
                               denial_model=denial_model.info() if denial_model else None)
 
     @app.get("/metrics")
     def prometheus_metrics() -> Response:
         return Response(generate_latest(metrics.registry), media_type=CONTENT_TYPE_LATEST)
 
-    @app.get("/whoami")
-    def whoami(user: User = Depends(current_user)) -> dict:
-        return {"user_id": user.user_id, "role": user.role, "client_ids": list(user.client_ids),
-                "can_predict": user.role in settings["predict_roles"]}
+    @app.get("/whoami", response_model=WhoAmI)
+    def whoami(user: User = Depends(current_user)) -> WhoAmI:
+        total = catalog.get("clients_total")
+        switchable = [] if settings["trust_iap_header"] else [
+            {"user_id": u.user_id, "role": u.role, "clients": len(u.client_ids)} for u in users.values()]
+        return WhoAmI(user_id=user.user_id, role=user.role, client_ids=list(user.client_ids),
+                      can_predict=user.role in settings["predict_roles"], clients_total=total,
+                      clients_visible=total if user.role == "internal" else len(user.client_ids),
+                      switchable_users=switchable)
+
+    @app.get("/catalog")
+    def get_catalog(user: User = Depends(current_user)) -> dict:
+        return catalog
 
     @app.post("/ask", response_model=AskResponse)
     def ask(body: AskRequest, user: User = Depends(current_user)) -> AskResponse:
@@ -204,7 +248,7 @@ def create_app(settings: dict, engine, denial_model=None, feedback_store=None, r
         except Exception:  # an engine crash is a failed answer for the user, with the trace in the log
             logger.exception("Engine failed on /ask")
             answer = EngineAnswer(question=body.question, status="failed", error=ENGINE_FAILED)
-        response = build_response(answer, body.question, start, settings, data_version)
+        response = build_response(answer, body.question, start, settings, context, user.role)
         if key and response.status == "ok":
             cache.put(key, response)
         return finish(response, user, "ask", body.question)
@@ -231,7 +275,7 @@ def create_app(settings: dict, engine, denial_model=None, feedback_store=None, r
     def run_report(report_id: str, user: User = Depends(current_user)) -> AskResponse:
         report, start = owned_report(report_id, user), time.perf_counter()
         response = build_response(run_saved_sql(engine, report, user), report["question"], start, settings,
-                                  data_version)
+                                  context, user.role)
         report_store.save({**report, "last_run_at": utc_now().isoformat(timespec="seconds"),
                            "last_status": response.status})
         return finish(response, user, "report_run", report["question"])
@@ -298,7 +342,8 @@ def create_app(settings: dict, engine, denial_model=None, feedback_store=None, r
 def build_app(params: dict) -> FastAPI:
     """The app for params.yaml: engine and denial model loaded from the configured sources."""
     settings = api_settings(params)
-    return create_app(settings, load_engine(settings, params), load_denial_model(settings, params))
+    catalog = build_catalog(params, settings.get("report_templates") or [])
+    return create_app(settings, load_engine(settings, params), load_denial_model(settings, params), catalog=catalog)
 
 
 def main(argv=None) -> FastAPI:  # pragma: no cover - starts a server

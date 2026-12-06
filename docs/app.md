@@ -1,11 +1,12 @@
 # Reporting app (final phase)
 
-Owner: Het Prajapati · Task assigner v3, assignment 4 (task 3) · Code: `src/nsh_pipeline/ui/` (pages),
-`src/nsh_pipeline/api/reports.py` (saved and scheduled reports) · Theme: `.streamlit/config.toml`
+Owner: Het Prajapati · Task assigner v3, assignment 4 (task 3) · Code: `src/nsh_pipeline/ui/` · Saved and scheduled
+reports: `src/nsh_pipeline/api/reports.py` · Look: `ui/theme.py` and `.streamlit/config.toml`
 
-The app the users of the platform work in: ask a question, read the answer, export it, save it as a report,
-schedule it, and (internal staff) score a swipe's denial risk. It talks only to the Ask API (`docs/api.md`),
-never to the database or a model directly.
+The app the users of the platform work in: ask a question, read the report, see what ran and how it was checked,
+export it, save it as a recipe, schedule it, and (internal staff) score a swipe's denial risk. It talks only to the
+Ask API (`docs/api.md`), never to the database or a model directly. Its layout and style are **NSH's design
+concept** (`02-design-concept.html`, decision 144).
 
 ```bash
 streamlit run src/nsh_pipeline/ui/app.py                    # local: starts the Ask API in-process from params.yaml
@@ -15,46 +16,54 @@ pytest tests/ui tests/api
 ```
 
 Locally the API answers with the `golden` stand-in engine: the golden questions word for word, from the real
-warehouse (`dvc repro build_warehouse` first). Switching `api.engine` to `nl2sql` (Kalpan's engine) changes nothing in
-the app.
+warehouse (`dvc repro build_warehouse` first), every query checked by Raj's guard (decision 146). Switching
+`api.engine` to `nl2sql` (Kalpan's engine) changes nothing in the app.
 
-## Pages
+## Layout
 
-| Page | Who | What it does |
-|---|---|---|
-| **Ask** | everyone | Question box plus the first six report types as one-click examples. Each answer is a report card: the question, a headline written from the numbers, KPI tiles or a chart, Table and SQL tabs, CSV and Excel downloads, Save report, thumbs up/down, and the provenance strip. A clarification gets a reply box that sends the conversation history; refusals and failures say why. |
-| **Reports** | everyone | The 12 report types (golden questions, MLR first) to run in one click, and the user's saved reports: re-run, schedule (daily / weekly / monthly, hour in UTC, recipients) and delete. |
-| **Denial risk** | roles in `api.predict_roles` (internal) | A swipe form whose choices are the categories the production model was trained on (`/predict/schema`), showing probability, decision and a meter against the threshold. Also batch scoring of a CSV with exactly the feature columns: any other column, such as a member name, is refused. |
+| Part | What it shows |
+|---|---|
+| **Top bar** | Brand · **Role** (who is signed in; on local runs a "View as" list of the configured users, decision 148) · **Scope** (all clients, or the user's clients) · PHI-minimized · **Theme** (light / dark) |
+| **Banner** | What the platform does, in one line |
+| **Left rail** | ＋ New report · Ask anything · **Recent** (this session's last five answers with a status mark; a click shows one again without asking again) · **Saved recipes** (the user's saved reports, one click re-runs them; ◷ marks a scheduled one, its next run on hover) · All reports · **Data awareness** (source tables, governed views, defined metrics, glossary terms, with counts from `/catalog`; PHI fields masked) · **Domains** (report types by domain) · Denial risk (roles in `api.predict_roles`) |
+| **Centre: Ask** | Ask box with the first five report types as suggestions; while it runs, the agent pipeline with the step in progress. Then the **Agent pipeline** card (Understand → Plan → Generate SQL → Validate → Execute → Visualize → Narrate, with the engine's latencies) and its **Reasoning & generated query**: source views, formula of each computed column, chosen layout, basis (role, scope, data version and date), engine, the request ID (the answer's audit log line), the executed SQL (with the injected tenant filter for brokers and clients, and a **Copy SQL** button) and one pill per guard check. Then the **report**: title, time, narrative with its figures in bold, filter chips (client scope, data as of, rows, rank by value / A–Z), KPI tiles, the composed charts, the detail grid (every row the API returned, up to `api.max_rows`; click a column to sort it), the widget kit with the widgets this report used, and thumbs up/down. A clarification gets a reply box; refusals and failures say why |
+| **Centre: Gallery** | The 12 report types as cards (all, or one domain); click to run. The user's saved recipes with Run, Schedule and Delete |
+| **Centre: Catalog** | The semantic layer: source tables (row counts), governed views (expandable: grain, columns, PHI flags), defined metrics (SQL and description), glossary (filterable) |
+| **Centre: Denial risk** | A swipe form whose choices are the categories the production model was trained on (`/predict/schema`): probability, decision, threshold and a bullet bar. Batch scoring of a CSV with exactly the feature columns (any other column, such as a member name, is refused), with a histogram against the threshold |
+| **Right: Trust & governance** | Data sources (the views read, with grain) · Access scope (role, clients visible n / total, PHI minimized · masked, row filter) · Validation (query checks n / n, result checks, attempts, validator) · Confidence (a fixed rule, decision 147, with its reasons) · hazards (guard notes, hidden small cells, the stand-in engine) · **Save as recipe** (named; the report title by default), **Schedule** (dialog), **Export** (Excel with an About sheet, CSV) · the audit note with the answer's request ID |
 
-The sidebar shows who is signed in (role and client scope) and the platform state: data version, engine and served
-denial model.
+A footnote names the data version and date, the engine and the served denial model.
 
 ## Design
 
-An editorial "annual report" look for health-benefits finance. Warm paper (`#fbf9f4`), ink text, a double rule under
-each page's masthead, **Fraunces** for headlines and figures, **Public Sans** for text and **IBM Plex Mono** for SQL
-and the provenance strip.
-
-- **Provenance strip** under every answer: "Computed by SQL on governed views · data … · engine … · prompt … · rows ·
-  ms · request". It is the platform's promise made visible: every number comes from the warehouse, never from the LLM.
-- **Charts** (Altair, `ui/charts.py`), following the team's dataviz rules:
-  - one value axis; the API never mixes units, so the MLR report is a table;
-  - categorical colours in a fixed order, blue `#2a78d6`, orange `#eb6834`, green `#1f9d74`, validated
-    for colour-blind separation on the paper background (ΔE 8.7);
-  - bars ranked with rounded ends and gaps, and the leading bar labelled;
-  - 2px lines with ringed markers and a hover crosshair;
-  - a legend only for 2+ series, and tooltips on every mark.
-- **Tables** format by unit: rates as %, money as $, counts with separators.
-- **Headlines** come from the API's numbers-only summary. Months read "Jul 2022"; a table over time (the MLR report)
-  is summarized by its headline ratio.
+- **Tokens** are the concept's, light and dark (`theme.LIGHT`, `theme.DARK`): plane `#f9f9f7` / `#0d0d0d`, surfaces,
+  ink, muted, grid; series blue `#2a78d6` and aqua `#1baf7a`; diverging blue ↔ red; reserved status colours (good,
+  warning, serious, critical). System UI font at 14px, 12px card radius. The Theme button swaps the token set
+  (`?theme=dark` keeps it on reload).
+- **Widget kit** (`ui/widgets.py`): KPI tiles, ranked bars (dashed mean), split bars, diverging bars, donut, trend
+  line (area for one series), scatter (dashed equal line), histogram, detail grid. HTML and inline SVG drawn with the
+  concept's CSS variables, so every widget follows the theme and has hover titles. SVG goes through `st.markdown`
+  because `st.html` strips it. The grid's column sort and the Copy SQL button are one static script
+  (`theme.INTERACTIONS_JS`, decision 150) that `st.html` runs inside the element it is drawn in.
+- **Layout per report** (`ui/compose.py`, decision 145) comes from the result's shape and units, so the same result
+  always gets the same layout. Every tile is a returned value or a plain aggregate of them (highest, lowest, total
+  only for counts and money, unweighted mean, change vs the previous period); rates are never summed. Colours of
+  diverging bars and KPI changes follow fixed word lists (a falling denial rate is green, a rising one red; unknown
+  measures stay neutral).
+- **Formatting** by unit: rates as %, money as $, counts with separators, months as "Jan 2025"; labels read
+  "Claims paid ($)", "Premium PMPM".
+- **Streamlit's own widgets** (buttons, inputs, selects, popovers, the schedule dialog, toasts) are restyled to the
+  concept in both themes; its header and sidebar are hidden. The shell is a 236px rail, the report, and a 300px panel,
+  stacking below 1180px.
 
 ## Saved and scheduled reports
 
 - **Saving** stores the question **and the SQL** that answered it (`POST /reports`). Reports are private to their owner.
 - **Re-running** (`POST /reports/{id}/run`) executes that SQL again through the engine's validated `run_sql`, so the
-  numbers change only when the data does. The golden stand-in re-runs only golden SQL, for internal users.
+  numbers change only when the data does. With the guard, the golden stand-in re-runs any validated SQL for every role.
 - **Scheduling** (`POST /reports/{id}/schedule`): daily, weekly (weekday) or monthly (day 1–28) at an hour in UTC,
-  emailed to the recipients.
+  emailed to the recipients. The next run (`next_run_at`) shows on the recipe's card in All reports, in the rail's
+  tooltip and in the schedule dialog.
 - **Sending:** `python -m nsh_pipeline.api.reports run-due --params params.yaml` re-runs every report that is due and
   emails it: the summary and the first 25 rows in the body, the full result as a CSV attachment, plus the SQL and data
   version. It uses the same SMTP settings as the pipeline alerts; without them the email is logged instead.
@@ -71,7 +80,5 @@ and the provenance strip.
 ## Still to do (needs teammates)
 
 - **Free-form questions and the clarify turn:** need Kalpan's engine (`api.engine: nl2sql`).
-- **Brokers and clients:** need Raj's SQL validator. Until then the stand-in refuses them, because it has no tenant
-  filter.
 - **On Cloud Run:** Firestore storage, Cloud Scheduler and IAP sign-in (Hiral).
 - **Usability check** with 5 people once the app is deployed.
