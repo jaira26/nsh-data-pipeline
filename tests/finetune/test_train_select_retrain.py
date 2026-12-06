@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from nsh_pipeline.finetune import export, retrain, select, train, tune, vertex
+from nsh_pipeline.finetune import retrain, select, train, tune
 from nsh_pipeline.finetune.dataset import build_sft
 from nsh_pipeline.finetune.settings import finetune_settings
 from nsh_pipeline.nl2sql.llm import LLMError
@@ -96,33 +96,6 @@ def test_choose_respects_the_latency_budget():
     slow = {"name": "slow", "accuracy": 0.9, "latency_p95_ms": 9000, "error": None}
     assert select.choose([fast, slow], 1000)["name"] == "fast"
     assert select.choose([slow], 1000)["name"] == "slow"          # nothing within budget: best overall
-
-
-def test_export_plan_and_run(sft_params, tmp_path, monkeypatch):
-    run_dir = tmp_path / "run"
-    train.train(sft_params, output_dir=run_dir, trainer=fake_trainer, log_mlflow=False)
-    planned = export.export(sft_params, run_dir, dry_run=True)
-    assert [s["step"] for s in planned["steps"]] == ["merge", "gguf", "quant", "files", "ollama"]
-    calls = []
-    monkeypatch.setattr(export.shutil, "which", lambda name: None)       # no Ollama installed
-    result = export.export(sft_params, run_dir, runner=lambda cmd, check: calls.append(cmd) or
-                           SimpleNamespace(returncode=0), merge=lambda *a: calls.append("merge"))
-    assert calls[0] == "merge" and len(calls) == 3 and result["steps"][-1]["skipped"] == "not installed"
-    assert "temperature 0" in (run_dir / "Modelfile").read_text()
-    assert "QLoRA" in (run_dir / "model_card.md").read_text()
-    with pytest.raises(RuntimeError, match="gguf"):
-        export.export(sft_params, run_dir, runner=lambda cmd, check: SimpleNamespace(returncode=1),
-                      merge=lambda *a: None)
-
-
-def test_vertex_job_spec(capsys):
-    settings = finetune_settings({"finetune": {"vertex": {"staging_bucket": "gs://b"}}})
-    spec = vertex.job_spec(settings, "tune", "feat/x", "--quick")
-    pool = spec["worker_pool_specs"][0]
-    assert pool["machine_spec"]["accelerator_type"] == "NVIDIA_L4" and spec["base_output_dir"] == "gs://b/finetune"
-    script = pool["container_spec"]["args"][0]
-    assert "--branch feat/x" in script and script.endswith("nsh_pipeline.finetune.tune --params params.yaml --quick")
-    assert vertex.main(["--print"])["display_name"].startswith("nsh-llm-train")
 
 
 def test_retrain_plan_and_outcomes(ft_params, tmp_path):

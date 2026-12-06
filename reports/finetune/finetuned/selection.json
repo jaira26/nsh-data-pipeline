@@ -1,0 +1,141 @@
+{
+  "split": "validation",
+  "questions": 40,
+  "latency_budget_ms": 8000,
+  "candidates": [
+    {
+      "name": "nsh-sql (fine-tuned 1.5b)",
+      "backend": "ollama",
+      "model": "nsh-sql",
+      "questions": 40,
+      "accuracy": 0.675,
+      "valid_sql_rate": 0.85,
+      "llm_errors": 0,
+      "latency_p50_ms": 2018.4,
+      "latency_p95_ms": 3381.7,
+      "by": {
+        "difficulty:easy": 0.7692,
+        "difficulty:hard": 0.4615,
+        "difficulty:medium": 0.7857,
+        "domain:billing": 0.5714,
+        "domain:cards": 0.6667,
+        "domain:claims": 0.4286,
+        "domain:eligibility": 1.0,
+        "domain:reserves": 0.8333,
+        "domain:support": 0.5714
+      },
+      "failures": [
+        {
+          "id": "q027",
+          "correct": false,
+          "status": "clarify",
+          "sql": null,
+          "error": null,
+          "latency_ms": 2114.5
+        },
+        {
+          "id": "q036",
+          "correct": false,
+          "status": "ok",
+          "sql": "SELECT c.state, AVG(CASE WHEN s.needs_substantiation THEN 1.0 ELSE 0.0 END) AS substantiation_rate FROM swipes_view AS s JOIN clients_view AS c ON s.client_id = c.client_id GROUP BY c.state ORDER BY substantiation_rate DESC, c.state LIMIT 3",
+          "error": null,
+          "latency_ms": 3301.6
+        },
+        {
+          "id": "q072",
+          "correct": false,
+          "status": "ok",
+          "sql": "SELECT COUNT(*) FILTER(WHERE is_debit_card = FALSE) AS manual_claim_count FROM swipes_view LIMIT 1000",
+          "error": null,
+          "latency_ms": 1747.6
+        },
+        {
+          "id": "q077",
+          "correct": false,
+          "status": "clarify",
+          "sql": null,
+          "error": null,
+          "latency_ms": 2533.5
+        },
+        {
+          "id": "q091",
+          "correct": false,
+          "status": "ok",
+          "sql": "SELECT COUNT(*) FILTER(WHERE is_open) AS open_claim_count FROM claims_view WHERE days_to_close > 90 LIMIT 1000",
+          "error": null,
+          "latency_ms": 1367.3
+        },
+        {
+          "id": "q100",
+          "correct": false,
+          "status": "clarify",
+          "sql": null,
+          "error": null,
+          "latency_ms": 2808.3
+        },
+        {
+          "id": "q103",
+          "correct": false,
+          "status": "ok",
+          "sql": "SELECT COUNT(*) FILTER(WHERE is_open) AS open_ticket_count FROM tickets_view_qs LIMIT 1000",
+          "error": null,
+          "latency_ms": 1464.9
+        },
+        {
+          "id": "q126",
+          "correct": false,
+          "status": "clarify",
+          "sql": null,
+          "error": null,
+          "latency_ms": 2267.7
+        },
+        {
+          "id": "q131",
+          "correct": false,
+          "status": "ok",
+          "sql": "SELECT priority, AVG(CASE WHEN sla_breached THEN 1.0 ELSE 0.0 END) AS sla_breach_rate FROM tickets_view_qs GROUP BY priority ORDER BY priority LIMIT 1000",
+          "error": null,
+          "latency_ms": 1701.9
+        },
+        {
+          "id": "q147",
+          "correct": false,
+          "status": "clarify",
+          "sql": null,
+          "error": null,
+          "latency_ms": 3008.0
+        },
+        {
+          "id": "q156",
+          "correct": false,
+          "status": "ok",
+          "sql": "SELECT SUM(total_billed_usd) AS total_billed FROM bills_view WHERE billing_month >= CAST('2025-01-01' AS DATE) AND billing_month < CAST('2025-07-01' AS DATE) LIMIT 1000",
+          "error": null,
+          "latency_ms": 1980.0
+        },
+        {
+          "id": "q161",
+          "correct": false,
+          "status": "clarify",
+          "sql": null,
+          "error": null,
+          "latency_ms": 3381.7
+        },
+        {
+          "id": "q189",
+          "correct": false,
+          "status": "ok",
+          "sql": "SELECT CAST(SUM(CASE WHEN source = 'manual' THEN amount_usd ELSE 0 END) AS DOUBLE) / NULLIF(SUM(amount_usd), 0) AS manual_share FROM ledger_view GROUP BY CAST(DATE_TRUNC('MONTH', effective_date) AS DATE) ORDER BY 1 LIMIT 1000",
+          "error": null,
+          "latency_ms": 1757.1
+        }
+      ],
+      "error": null
+    }
+  ],
+  "selected": "nsh-sql (fine-tuned 1.5b)",
+  "selected_model": "nsh-sql",
+  "production": null,
+  "promote": true,
+  "reason": "nsh-sql (fine-tuned 1.5b) is the most accurate within the latency budget"
+}

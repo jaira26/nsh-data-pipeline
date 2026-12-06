@@ -1,10 +1,11 @@
 # Fine-tuning stack (GPU machine / Vertex AI job only; not needed for the engine, the API or CI).
-# Installed by the Vertex AI job: pip install -e . -r requirements-finetune.txt
-torch>=2.4
-transformers>=4.46
-peft>=0.13
-trl>=0.12
-bitsandbytes>=0.44
-accelerate>=1.0
-datasets>=3.0
+# Pinned to versions that work with the PyTorch 2.4 (CUDA 12.4) in Vertex AI's pytorch-gpu.2-4 training image:
+# newer transformers releases require PyTorch >= 2.6 and switch themselves off on 2.4.
+torch==2.4.*
+transformers==4.46.3
+peft==0.13.2
+trl==0.12.2
+bitsandbytes==0.44.1
+accelerate==1.1.1
+datasets==3.1.0
 google-cloud-aiplatform>=1.70
