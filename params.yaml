@@ -572,7 +572,9 @@ finetune:
   few_shot: 3                      # = nl2sql.few_shot: training prompt = inference prompt
   max_seq_len: 2048
   lora: {r: 16, alpha: 32, dropout: 0.05}
-  train: {learning_rate: 0.0002, epochs: 2, batch_size: 4, grad_accum: 4}
+  quantize: none                   # plain LoRA on fp16 weights: 1.5B fits a T4; 4-bit QLoRA was ~3x slower there
+  train: {learning_rate: 0.0002, epochs: 1, batch_size: 1, grad_accum: 16, save_steps: 50, eval_steps: 100,
+          eval_examples: 150, max_examples: 1500}   # batch 1 x 16: a T4 runs out of memory at batch 4
   search:                          # tune: each trial overrides these keys
     - {lora.r: 8, lora.alpha: 16, train.learning_rate: 0.0002}
     - {lora.r: 16, lora.alpha: 32, train.learning_rate: 0.0002}
@@ -582,11 +584,13 @@ finetune:
   selection:
     latency_budget_ms: 8000        # p95 per answer on the serving machine
     min_improvement: 0.0           # accuracy a new model must add over production
-  export: {quantization: Q4_K_M, ollama_name: nsh-sql-ft}
-  vertex:                          # project from GCP_PROJECT_ID; one L4 GPU
+  export: {outtype: q8_0, ollama_name: nsh-sql}   # GGUF via llama.cpp (LLAMA_CPP_DIR); see finetune/export.py
+  vertex:                          # project from GCP_PROJECT_ID; one Spot T4 (the L4 request was denied)
     region: us-central1
-    machine_type: g2-standard-8
-    accelerator: NVIDIA_L4
+    machine_type: n1-standard-8
+    accelerator: NVIDIA_TESLA_T4
+    accelerator_count: 1
+    spot: true                     # a stopped Spot machine restarts the job; training resumes from its checkpoint
     staging_bucket: gs://nsh-capstone-hiral-vertex   # created by deploy/setup.sh step 9 (Hiral)
     service_account: nsh-finetune@nsh-capstone-hiral.iam.gserviceaccount.com   # job identity: this bucket + logs only
   mlflow: {experiment: nsh-llm-finetune}
