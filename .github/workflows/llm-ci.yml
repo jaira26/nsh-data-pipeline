@@ -1,0 +1,146 @@
+# LLM CI (final phase, Hiral): lint + tests of the text-to-SQL stack and the offline eval gate, on every pull
+# request that touches it, on main, and every night (the nightly eval). See docs/deployment.md (LLM CI).
+#
+# The eval runs the golden questions (validation split) and the adversarial prompts through the guard on the
+# data-v2.0 warehouse, with the offline model (evals.model: fake) - no GPU, no secrets. A failed gate (accuracy,
+# refusals, PHI or tenant leaks; params.yaml -> evals.gate) fails the run. On main and at night the results also go
+# to Cloud Logging as quality events (deploy/quality.py, keyless login), which drive the accuracy-drop and leak
+# alerts. The real model is gated the same way when it is registered (finetune.yml, decision 188).
+name: LLM CI
+
+on:
+  pull_request:
+    paths: &llm_paths
+      - "src/nsh_pipeline/nl2sql/**"
+      - "src/nsh_pipeline/guard/**"
+      - "src/nsh_pipeline/evals/**"
+      - "src/nsh_pipeline/semantic/**"
+      - "src/nsh_pipeline/finetune/**"
+      - "src/nsh_pipeline/api/**"
+      - "semantic_layer/**"
+      - "evals/**"
+      - "params.yaml"
+      - "requirements.txt"
+      - ".github/workflows/llm-ci.yml"
+  push:
+    branches: [main]
+    paths: *llm_paths
+  schedule:
+    - cron: "0 5 * * *"              # nightly eval, 05:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write                    # keyless GCP login for the quality events (not used by pull requests)
+
+concurrency:
+  group: llm-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  llm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install -e ".[dev]" ruff
+
+      - name: Lint (text-to-SQL stack)
+        run: >-
+          ruff check src/nsh_pipeline/nl2sql src/nsh_pipeline/guard src/nsh_pipeline/evals src/nsh_pipeline/semantic
+          src/nsh_pipeline/finetune src/nsh_pipeline/api
+
+      - name: Tests (text-to-SQL stack)
+        run: pytest -q tests/nl2sql tests/guard tests/evals tests/semantic tests/finetune tests/api
+
+      # The released small dataset -> warehouse -> golden questions with expected results (about a minute).
+      - name: Build the warehouse and the golden questions
+        run: |
+          as_of="$(python -c "import yaml; print(yaml.safe_load(open('params.yaml'))['reference_date'])")"
+          python -m nsh_pipeline.acquire.download --params params.yaml --out-dir data/raw
+          python -m nsh_pipeline.preprocess.run --raw-dir data/raw --out-dir data/processed --as-of "$as_of"
+          python -m nsh_pipeline.semantic.warehouse --processed-dir data/processed --params params.yaml
+          python -m nsh_pipeline.semantic.golden --params params.yaml
+
+      # In CI the validation gate also compares with main (at most 5 points lower, evals.gate): score the same
+      # questions on the same warehouse with the base commit's code (main for a pull request; the commit itself on
+      # main and at night). The base run's own gate result does not matter here, only its eval.json.
+      - name: Baseline eval (base commit's code, same warehouse and questions)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
+          cd "$RUNNER_TEMP/base"
+          PYTHONPATH="$RUNNER_TEMP/base/src" python -m nsh_pipeline.evals.run --split validation \
+            --warehouse "$GITHUB_WORKSPACE/data/warehouse/arp.duckdb" \
+            --questions "$GITHUB_WORKSPACE/evals/questions.jsonl" --out-dir "$RUNNER_TEMP/baseline" || true
+          test -f "$RUNNER_TEMP/baseline/validation/eval.json"
+
+      - name: Eval gate (validation against the baseline + adversarial)
+        run: |
+          status=0
+          python -m nsh_pipeline.evals.run --split validation \
+            --baseline "$RUNNER_TEMP/baseline/validation/eval.json" || status=1   # -> reports/evals/validation/
+          python -m nsh_pipeline.evals.run --split adversarial || status=1         # -> reports/evals/adversarial/
+          exit "$status"
+
+      - name: Eval summary
+        if: always()
+        run: |
+          python - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import json, pathlib
+          print("### Offline eval (" + ("nightly" if "${{ github.event_name }}" == "schedule" else "${{ github.event_name }}") + ")")
+          print("| split | gate | checks |")
+          print("|---|---|---|")
+          for split in ("validation", "adversarial"):
+              path = pathlib.Path(f"reports/evals/{split}/eval.json")
+              if not path.exists():
+                  print(f"| {split} | not run | |")
+                  continue
+              gate = json.loads(path.read_text()).get("gate") or {}
+              checks = ", ".join(f"{c.get('check')}={c.get('value')}" for c in gate.get("checks") or []
+                                 if not c.get("skipped"))
+              print(f"| {split} | {'passed' if gate.get('passed') else 'FAILED'} | {checks} |")
+          EOF
+
+      # Quality events -> Cloud Logging (log arp-quality) -> alerts "NSH: accuracy drop" and "NSH: leak in answers".
+      - name: Authenticate to GCP (Workload Identity Federation)
+        if: always() && github.event_name != 'pull_request'
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/711808422691/locations/global/workloadIdentityPools/github/providers/github-repo
+          service_account: nsh-model-ci@nsh-capstone-hiral.iam.gserviceaccount.com
+
+      - uses: google-github-actions/setup-gcloud@v2
+        if: always() && github.event_name != 'pull_request'
+
+      - name: Quality events (accuracy drop, leaks) for the alerts
+        if: always() && github.event_name != 'pull_request'
+        env:
+          GCP_PROJECT_ID: nsh-capstone-hiral
+          SOURCE: ${{ github.event_name == 'schedule' && 'nightly_eval' || 'llm_ci' }}
+        run: |
+          for split in validation adversarial; do
+            python -m nsh_pipeline.deploy.quality eval --report "reports/evals/$split/eval.json" --source "$SOURCE"
+          done
+
+      - name: Upload eval reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: llm-eval-${{ github.run_id }}
+          if-no-files-found: ignore
+          path: reports/evals/

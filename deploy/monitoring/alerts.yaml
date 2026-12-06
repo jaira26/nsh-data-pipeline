@@ -1,0 +1,80 @@
+# Alert policies (Cloud Monitoring). deploy/observability.sh creates the missing ones and sends them to the
+# email channel(s) of the alert-email-to secret. Each points to its runbook in docs/runbooks.md.
+- displayName: "arp-api: server errors"
+  severity: ERROR
+  documentation: "More than 5 responses with status 5xx in 5 minutes. Runbook: docs/runbooks.md#api-errors"
+  filter: >-
+    resource.type = "cloud_run_revision" AND resource.labels.service_name = "arp-api"
+    AND metric.type = "run.googleapis.com/request_count" AND metric.labels.response_code_class = "5xx"
+  aligner: ALIGN_SUM
+  reducer: REDUCE_SUM
+  period: 300s
+  threshold: 5
+  duration: 0s
+- displayName: "arp-api: slow responses"
+  severity: WARNING
+  documentation: "p95 latency above 20 s (the latency target) for 10 minutes, not a single cold start. Runbook: docs/runbooks.md#api-slow"
+  filter: >-
+    resource.type = "cloud_run_revision" AND resource.labels.service_name = "arp-api"
+    AND metric.type = "run.googleapis.com/request_latencies"
+  aligner: ALIGN_PERCENTILE_95
+  reducer: REDUCE_MAX
+  period: 300s
+  threshold: 20000
+  duration: 600s
+- displayName: "arp-api: deployment failed or rolled back"
+  severity: ERROR
+  documentation: "deploy/deploy.sh, deploy/llm_deploy.sh (arp-llm) or deploy/ui_deploy.sh (arp-ui) recorded failed or rolled_back. Runbook: docs/runbooks.md#deploy-failed"
+  filter: >-
+    metric.type = "logging.googleapis.com/user/arp_deployments" AND resource.type = "global"
+    AND metric.labels.status = one_of("failed", "rolled_back")
+  aligner: ALIGN_SUM
+  reducer: REDUCE_SUM
+  period: 300s
+  threshold: 0
+  duration: 0s
+- displayName: "arp-reports: scheduled reports job failed"
+  severity: ERROR
+  documentation: "An execution of the Cloud Run job arp-reports failed. Runbook: docs/runbooks.md#reports-job-failed"
+  filter: >-
+    resource.type = "cloud_run_job" AND resource.labels.job_name = "arp-reports"
+    AND metric.type = "run.googleapis.com/job/completed_execution_count" AND metric.labels.result = "failed"
+  aligner: ALIGN_SUM
+  reducer: REDUCE_SUM
+  period: 600s
+  threshold: 0
+  duration: 0s
+# Quality (deploy/quality.py, log arp-quality): the nightly eval and the daily monitoring write one event per check.
+- displayName: "NSH: accuracy drop"
+  severity: ERROR
+  documentation: "A model's accuracy fell past its limit: the nightly eval gate (LLM execution accuracy, evals.gate) or monitoring (LLM execution or plan accuracy, denial-model PR-AUC). Runbook: docs/runbooks.md#accuracy-drop"
+  filter: >-
+    metric.type = "logging.googleapis.com/user/arp_quality" AND resource.type = "global"
+    AND metric.labels.check = "accuracy_drop" AND metric.labels.result = "failed"
+  aligner: ALIGN_SUM
+  reducer: REDUCE_SUM
+  period: 300s
+  threshold: 0
+  duration: 0s
+- displayName: "NSH: leak in answers (PHI or other tenant)"
+  severity: CRITICAL
+  documentation: "The eval found an answer with PHI or another tenant's rows (phi_leaks or tenant_leaks above 0). Runbook: docs/runbooks.md#leak"
+  filter: >-
+    metric.type = "logging.googleapis.com/user/arp_quality" AND resource.type = "global"
+    AND metric.labels.check = "leak" AND metric.labels.result = "failed"
+  aligner: ALIGN_SUM
+  reducer: REDUCE_SUM
+  period: 300s
+  threshold: 0
+  duration: 0s
+- displayName: "NSH: drift detected"
+  severity: WARNING
+  documentation: "Monitoring found data, schema or question drift (LLM) or severe drift (denial model); monitor-and-retrain decides about retraining. Runbook: docs/runbooks.md#drift"
+  filter: >-
+    metric.type = "logging.googleapis.com/user/arp_quality" AND resource.type = "global"
+    AND metric.labels.check = "drift" AND metric.labels.result = "failed"
+  aligner: ALIGN_SUM
+  reducer: REDUCE_SUM
+  period: 300s
+  threshold: 0
+  duration: 0s

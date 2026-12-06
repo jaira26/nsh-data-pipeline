@@ -1,0 +1,63 @@
+# Log-based metrics from the API's audit lines (one JSON line per request, api/observability.py) and from the
+# deployment records (log arp-deployments, deploy/deploy.sh + deploy/llm_deploy.sh) and from the quality events
+# (log arp-quality, deploy/quality.py). Created or updated by deploy/observability.sh.
+arp_api_events:
+  description: "Ask API requests by event (ask, predict, feedback, report_*) and status, from the audit lines"
+  filter: >-
+    resource.type="cloud_run_revision" AND resource.labels.service_name="arp-api" AND jsonPayload.event:*
+  metricDescriptor:
+    metricKind: DELTA
+    valueType: INT64
+    labels:
+      - {key: event, valueType: STRING}
+      - {key: status, valueType: STRING}
+      - {key: role, valueType: STRING}
+  labelExtractors:
+    event: EXTRACT(jsonPayload.event)
+    status: EXTRACT(jsonPayload.status)
+    role: EXTRACT(jsonPayload.role)
+arp_api_latency_ms:
+  description: "Ask API latency in ms by event (end to end, as the API measured it), from the audit lines"
+  filter: >-
+    resource.type="cloud_run_revision" AND resource.labels.service_name="arp-api" AND jsonPayload.latency_ms>=0
+  valueExtractor: EXTRACT(jsonPayload.latency_ms)
+  metricDescriptor:
+    metricKind: DELTA
+    valueType: DISTRIBUTION
+    unit: ms
+    labels:
+      - {key: event, valueType: STRING}
+  labelExtractors:
+    event: EXTRACT(jsonPayload.event)
+  bucketOptions:
+    exponentialBuckets: {numFiniteBuckets: 24, growthFactor: 1.6, scale: 1}
+arp_deployments:
+  description: "Deployments of arp-api, arp-llm and arp-ui by status (deployed, skipped, failed, rolled_back), from deploy/deploy.sh, deploy/llm_deploy.sh and deploy/ui_deploy.sh"
+  filter: >-
+    logName:"/logs/arp-deployments" AND jsonPayload.event="deployment"
+  metricDescriptor:
+    metricKind: DELTA
+    valueType: INT64
+    labels:
+      - {key: status, valueType: STRING}
+      - {key: service, valueType: STRING}
+  labelExtractors:
+    status: EXTRACT(jsonPayload.status)
+    service: EXTRACT(jsonPayload.service)
+arp_quality:
+  description: "Quality checks (accuracy_drop, leak, drift) by model and result, from the nightly eval and monitoring (deploy/quality.py)"
+  filter: >-
+    logName:"/logs/arp-quality" AND jsonPayload.event="quality"
+  metricDescriptor:
+    metricKind: DELTA
+    valueType: INT64
+    labels:
+      - {key: check, valueType: STRING}
+      - {key: model, valueType: STRING}
+      - {key: result, valueType: STRING}
+      - {key: source, valueType: STRING}
+  labelExtractors:
+    check: EXTRACT(jsonPayload.check)
+    model: EXTRACT(jsonPayload.model)
+    result: EXTRACT(jsonPayload.result)
+    source: EXTRACT(jsonPayload.source)

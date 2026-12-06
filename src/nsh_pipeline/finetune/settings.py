@@ -4,8 +4,8 @@ from __future__ import annotations
 import copy
 
 DEFAULTS = {
-    "base_model": "Qwen/Qwen2.5-Coder-7B-Instruct",
-    "quick_model": "Qwen/Qwen2.5-Coder-1.5B-Instruct",   # CPU smoke runs and fast trials
+    "base_model": "Qwen/Qwen2.5-Coder-1.5B-Instruct",   # small: faster fine-tuning, serves on a CPU
+    "quick_model": "Qwen/Qwen2.5-Coder-0.5B-Instruct",   # smoke runs and fast trials
     "data_dir": "data/finetune",
     "sft_dir": "data/finetune_sft",   # not inside data/finetune: that is another DVC stage's output
     "output_dir": "models/llm",

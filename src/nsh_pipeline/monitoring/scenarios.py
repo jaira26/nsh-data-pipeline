@@ -107,12 +107,40 @@ def drift_question(domain: str, period: str, index: int) -> str:
     return shapes[index % len(shapes)].format(d=words, p=period)
 
 
+def _allocate(sizes: dict[str, int], sample_size: int) -> dict[str, int]:
+    """Proportional allocation of ``sample_size`` over the groups, largest remainder first (ties by name)."""
+    total = sum(sizes.values())
+    quotas = {g: sample_size * n / total for g, n in sizes.items()}
+    counts = {g: int(q) for g, q in quotas.items()}
+    for g in sorted(sizes, key=lambda g: (counts[g] - quotas[g], g))[: sample_size - sum(counts.values())]:
+        counts[g] += 1
+    return counts
+
+
 def month_questions(questions: list[str], period: str, *, sample_size: int, seed: int,
-                    settings: dict | None = None) -> list[str]:
-    """The month's question log: a seeded sample of known questions, with the question_drift share replaced."""
+                    settings: dict | None = None, domains: list[str] | None = None) -> list[str]:
+    """The month's question log: a seeded sample of known questions, with the question_drift share replaced.
+
+    With ``domains`` (each question's labelled domain) the sample is representative, as a quiet month should be:
+    each domain gets its share of ``sample_size`` (largest remainder), drawn without repeats within the domain.
+    Without it, a plain draw with replacement, whose domain mix can stray from the question set's by chance
+    (decision 155)."""
     rng = random.Random(period_seed(seed, period, "questions"))
-    pool = sorted(questions)
-    sample = [pool[rng.randrange(len(pool))] for _ in range(sample_size)] if pool else []
+    if domains is not None and questions:
+        if len(domains) != len(questions):
+            raise ValueError("domains must give one domain per question")
+        groups: dict[str, list[str]] = {}
+        for question, domain in sorted(zip(questions, domains)):
+            groups.setdefault(str(domain), []).append(question)
+        sample = []
+        for domain, count in sorted(_allocate({d: len(g) for d, g in groups.items()}, sample_size).items()):
+            pool = groups[domain]
+            sample += (rng.sample(pool, count) if count <= len(pool)
+                       else [pool[rng.randrange(len(pool))] for _ in range(count)])
+        rng.shuffle(sample)
+    else:
+        pool = sorted(questions)
+        sample = [pool[rng.randrange(len(pool))] for _ in range(sample_size)] if pool else []
     settings = settings or {}
     domains, share = list(settings.get("domains") or []), float(settings.get("share") or 0.0)
     if domains and share > 0 and sample:

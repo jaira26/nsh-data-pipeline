@@ -36,8 +36,8 @@ report next to each `decision.json` (`evidently_data_drift.html`) is for people:
 | Question drift | Each question in the month's log is matched to the domain whose semantic-layer vocabulary it fits best, or to `uncovered`. The JS distance of that domain mix from the golden questions' mix is measured. | JS > 0.20, or more than 10% of questions uncovered. |
 
 **Where the month's questions come from:** in production, the API audit log is passed as `--questions-log` (jsonl
-with a `question` field). Without it, a seeded sample of 60 golden questions is used; that fallback is for offline
-runs only.
+with a `question` field). Without it, a seeded sample of 60 golden questions is used, drawn from each domain in proportion to
+the golden set (decision 155), so a quiet month stays quiet; that fallback is for offline runs only.
 
 Why a training-window reference (decision 131): a rolling reference moves with the data, so slow drift never shows
 month on month. In the test, amounts rise 1.5 USD and Dental gains 1.5 points every month. The rolling check never

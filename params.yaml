@@ -218,6 +218,87 @@ registry:
     location: us-east1             # GCP_REGION overrides
     repository: nsh-models         # GCP_AR_REPOSITORY overrides; generic-format Artifact Registry repo
     package: nsh-denial-model
+  llm:                             # final phase (Hiral): the fine-tuned text-to-SQL model (registry/llm.py)
+    package: nsh-sql-model         # nsh-models/nsh-sql-model/<version>; pointer nsh-sql-model-production
+    local_dir: registry/llm        # local backend folder (tests, offline)
+    min_improvement: 0.0           # promote when execution accuracy >= production's + this (and the gate passed)
+    decision_file: reports/llm_registry/decision.json
+    
+# Phase 3 (Hiral): Cloud Run deployment of the Ask API with the production denial model. See docs/deployment.md.
+deploy:
+  service: arp-api                 # Cloud Run service (name already used in docs/app.md)
+  region: us-east1                 # same region as the model registry; GCP_REGION overrides
+  docker_repository: nsh-docker    # Artifact Registry, Docker format, for serving images (nsh-models stays for bundles)
+  image: arp-api                   # tag = <model_version>-<git sha 7>: one tag per model + code combination
+  runtime_service_account: arp-api-run   # needs no roles: the model is inside the image
+  model_source: baked              # production bundle copied into the image at build; one revision = one model version
+  cpu: 1
+  memory: 2Gi                      # pandas + scikit-learn + LightGBM + DuckDB
+  min_instances: 0                 # scale to zero when idle (cost control)
+  max_instances: 3
+  concurrency: 20                  # requests per instance
+  timeout_seconds: 300              # /ask with the nl2sql engine waits for the LLM on CPU
+  allow_unauthenticated: false     # callers need an identity token with roles/run.invoker
+  smoke_test:
+    retries: 5                     # cold start can take a few seconds
+    max_latency_ms: 3000
+    ask_question: "What was the medical loss ratio by state for the first half of 2025?"   # /ask must answer ok with rows
+    ask_timeout_seconds: 240       # max wait; the golden engine answers in ~1 s, the LLM on CPU can take minutes cold
+  keep_images: 10                  # older serving images are deleted (cost control)
+  budget_usd: 50                   # monthly budget alert for the project: email at 50 / 90 / 100 % and forecast 100 %
+  record_file: reports/deploy/deployment.json
+  require_current_scores: true     # stage refuses a warehouse whose swipe_risk another model scored (re-score first)
+  firestore_location: us-east1     # saved reports + feedback on Cloud Run (setup.sh step 10)
+  reports_job:                     # Cloud Run job that re-runs and emails due reports (setup.sh step 11)
+    name: arp-reports
+    service_account: arp-reports-run   # Firestore + the SMTP password secret only
+    scheduler_service_account: arp-scheduler   # may only start this job
+    schedule: "5 * * * *"          # every hour at :05 UTC; run-due sends only what is due (hour_utc)
+    smtp_secret: smtp-password     # Secret Manager (phase 2); SMTP_HOST etc. come from the deploy workflow
+    cpu: 1
+    memory: 2Gi                    # same engine + warehouse as the API
+    timeout_seconds: 900
+  llm:                             # final phase (Hiral): Ollama service arp-llm with the SQL model (deploy/llm_deploy.sh)
+    service: arp-llm
+    image: arp-llm                 # tag = <registry version | base>-<git sha 7>
+    runtime_service_account: arp-llm-run   # no roles: the model is inside the image
+    audience: arp-llm              # custom audience: one ID token works at the candidate and the live URL
+    model_name: nsh-sql            # the name Ollama serves (LLM_MODEL on the API)
+    base_model: qwen2.5-coder:1.5b # served until a fine-tuned version is in the registry (llm-deploy.yml model=base)
+    cpu: 4
+    memory: 8Gi                    # 1.5B Q4_K_M (~1 GB) + context, no GPU (GPUS_ALL_REGIONS = 0; decision 187)
+    min_instances: 0               # demo day: 1 (docs/runbooks.md, demo day)
+    max_instances: 2               # cost cap
+    concurrency: 2                 # Ollama generates one answer at a time on CPU (OLLAMA_NUM_PARALLEL=1)
+    timeout_seconds: 300
+    smoke_max_seconds: 180         # a one-line SQL prompt must answer within this, cold start included
+    ask_timeout_seconds: 240       # the API's /ask with the nl2sql engine on CPU (smoke test before switching)
+    record_file: reports/deploy/llm_deployment.json
+  ui:                              # final phase (Hiral): the reporting app (Het's Streamlit app) on Cloud Run (deploy/ui_deploy.sh)
+    service: arp-ui                # same image as the live arp-api revision, command `streamlit run` (decision 191)
+    runtime_service_account: arp-ui-run   # one role: run.invoker on arp-api (the app calls it with an ID token)
+    audience: arp-ui               # custom audience: one CI token works at the candidate and the live URL
+    api_audience: arp-api          # the app's ID token for the API (arp-api's custom audience)
+    cpu: 1
+    memory: 2Gi
+    min_instances: 0               # demo day: 1 (deploy/demo_day.sh on)
+    max_instances: 2               # cost cap
+    concurrency: 40                # one websocket per open browser tab
+    timeout_seconds: 3600          # a websocket session lasts at most this long, then the browser reconnects
+    smoke_ask_timeout_seconds: 300 # the app asks demo question 1 through the live API (the LLM on CPU, cold)
+    record_file: reports/deploy/ui_deployment.json
+  demo:                            # demo day (deploy/demo_day.sh, docs/runbooks.md): warm services, cached answers
+    warmup_schedule: "*/5 * * * *" # Cloud Scheduler: every 5 minutes, ping the app and re-ask each demo question
+    warmup_service_account: arp-warmup   # one role: run.invoker on arp-api and arp-ui
+    min_instances: 1               # on arp-api, arp-llm and arp-ui while demo mode is on
+    questions:                     # the 7 demo questions (golden questions the 1.5B model answers); #1 = app smoke test
+      - "What was the medical loss ratio by state for the first half of 2025?"
+      - "What is the swipe denial rate for each service category?"
+      - "Produce the monthly MLR report for the first half of 2025: member months, premium, claims paid, premium PMPM, claims PMPM and medical loss ratio for each month."
+      - "What was the swipe denial rate in each month?"
+      - "What is the substantiation rate by service category?"
+      - "How many open claims are in each aging bucket?"
+      - "What is the SLA breach rate by priority?"
 
 # Final phase (Jairaghavendra): ARP warehouse, golden questions and fine-tuning data. See docs/semantic_layer.md.
 warehouse:
@@ -264,6 +345,8 @@ api:
   denial_reports_dir: reports/model   # threshold for denial_model_dir: bias.json, else validation.json
   feedback_file: data/api/feedback.jsonl
   reports_file: data/api/reports.json   # saved reports + schedules (local; Firestore on Cloud Run)
+  store_backend: local             # local files; Cloud Run uses firestore (API_STORE_BACKEND, set by deploy/deploy.sh)
+  firestore_database: "(default)"  # created by deploy/setup.sh step 10 (Hiral)
   report_templates:                # the report types users start from (golden questions; MLR first)
     - name: Monthly MLR report
       domain: reserves
@@ -373,6 +456,31 @@ evals:
     primary_metric: execution_accuracy
     out_dir: reports/llm_validation
 
+# LLM fairness (final phase, Het): answer accuracy by domain, client segment, role and phrasing, a gap gate, and
+# requests for extra fine-tuning pairs for weak slices. See docs/llm_fairness.md; decisions 175-186.
+llm_fairness:
+  splits: [test]                       # held out from fine-tuning and from the few-shot examples
+  model: null                          # null = evals.model (fake offline; nl2sql = Kalpan's engine on llm.model)
+  role_users: [broker.north@example.com, client.one@example.com]   # re-asked as these too (api.users); the
+                                       # internal answers are evals.golden_user's
+  segment_columns:                     # client segment = the golden SQL references the column (any clause)
+    state: state
+    group_size: group_size_bucket      # decision 10 buckets
+    vip: is_vip
+  phrasing:
+    max_short_words: 9                 # short <= 9 words < long (median of the golden questions)
+  # Gate: a slice is flagged when its execution accuracy is more than max_gap_pts below the rest's, it and the
+  # rest each have >= min_slice_size answers, and a one-sided Fisher exact test gives p < alpha / number of judged
+  # slices (Bonferroni). Above the limit but not significant = "watch" (a suggested request, gate unaffected).
+  max_gap_pts: 15
+  min_slice_size: 5
+  alpha: 0.05
+  mitigation:                          # weak slice -> request for extra fine-tuning pairs, not reweighting
+    pairs_per_wrong_answer: 20
+    max_examples: 5                    # example question ids per request
+  fail_on_gate: true                   # exit 1 when a slice is flagged (after writing the report)
+  out_dir: reports/fairness            # fairness.json, fairness.md, results.jsonl (debug, not committed)
+
 # Monitoring thresholds (final phase, Raj). See docs/monitoring.md.
 monitoring:
   out_dir: reports/monitoring          # LLM decision: reports/monitoring/<period>/decision.json
@@ -440,7 +548,7 @@ stream:
 llm:
   backend: ollama                  # ollama | openai (any OpenAI-compatible server: vLLM, a Vertex AI endpoint)
   base_url: http://localhost:11434
-  model: qwen2.5-coder:7b          # the selected model; nsh-sql-ft:<version> once fine-tuned and promoted
+  model: qwen2.5-coder:1.5b        # the selected model; nsh-sql-ft:<version> once fine-tuned and promoted
   temperature: 0.0                 # deterministic: same question, same SQL
   seed: 42
   max_tokens: 512
@@ -456,8 +564,8 @@ nl2sql:
 
 # LLM fine-tuning (final phase, Kalpan). See docs/finetuning.md. Defaults: nsh_pipeline/finetune/settings.py.
 finetune:
-  base_model: Qwen/Qwen2.5-Coder-7B-Instruct
-  quick_model: Qwen/Qwen2.5-Coder-1.5B-Instruct
+  base_model: Qwen/Qwen2.5-Coder-1.5B-Instruct   # small: faster fine-tuning, serves on a CPU
+  quick_model: Qwen/Qwen2.5-Coder-0.5B-Instruct
   sft_dir: data/finetune_sft       # chat examples in the engine's prompt format (DVC stage finetune_examples)
   output_dir: models/llm
   reports_dir: reports/finetune
@@ -482,8 +590,8 @@ finetune:
     region: us-central1
     machine_type: g2-standard-8
     accelerator: NVIDIA_L4
-    staging_bucket: ""             # gs://<bucket> in the existing project (Hiral's infrastructure)
-    service_account: ""
+    staging_bucket: gs://nsh-capstone-hiral-vertex   # created by deploy/setup.sh step 9 (Hiral)
+    service_account: nsh-finetune@nsh-capstone-hiral.iam.gserviceaccount.com   # job identity: this bucket + logs only
   mlflow: {experiment: nsh-llm-finetune}
 
 # Denial-model retraining loop (final phase, Kalpan). See docs/retraining.md.
@@ -496,3 +604,10 @@ retraining:
   training_dir: data/training
   reports_dir: reports/model
   notify: true                              # Slack / email from .env (SLACK_WEBHOOK_URL, SMTP_*)
+
+# LLM retrain guards (final phase, Hiral): checked by monitor-and-retrain step 4 before any fine-tuning job.
+# History: gs://<bucket>/state/retraining/llm_history.jsonl. Only started jobs count. See docs/retraining.md.
+llm_retraining:
+  cooldown_days: 7                # no new fine-tuning job within 7 days of the last one
+  max_runs_per_week: 1            # at most one job in any 7 days (a GPU job costs money)
+  min_new_golden_questions: 0     # golden set growth needed since the last job (fixed set today: 0)

@@ -4,11 +4,12 @@ A saved report keeps the question AND the SQL that answered it. Re-running it ex
 on the current data (through the engine's validated `run_sql`), so a report re-runs deterministically:
 the numbers change only when the data does, never because the LLM wrote a different query.
 
-    store     ReportStore: a local JSON file (`api.reports_file`). On Cloud Run the same five methods are
-              backed by Firestore (Hiral); nothing else changes.
+    store     ReportStore: a local JSON file (`api.reports_file`). On Cloud Run the same methods are backed
+              by Firestore (api/firestore.py, Hiral; API_STORE_BACKEND=firestore); nothing else changes.
     schedule  daily | weekly (weekday 0 = Monday) | monthly (day 1-28), at hour_utc, to recipients.
     run_due   re-runs every report whose scheduled time has passed since its last run and emails it.
-              Cloud Scheduler calls it (Hiral):  python -m nsh_pipeline.api.reports run-due --params params.yaml
+              Cloud Scheduler starts the Cloud Run job arp-reports every hour (Hiral, deploy/reports_job.sh):
+                python -m nsh_pipeline.api.reports run-due --params params.yaml
               SMTP settings as for pipeline alerts (SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD,
               ALERT_EMAIL_FROM); without them the email is logged instead of sent.
 """
@@ -198,7 +199,7 @@ def run_due(store: ReportStore, run_report, now: datetime | None = None, send=se
 
 
 def main(argv=None) -> list[dict]:  # pragma: no cover - thin CLI over run_due (tested directly)
-    from nsh_pipeline.api.app import api_settings, build_runner
+    from nsh_pipeline.api.app import api_settings, build_runner, default_stores
     from nsh_pipeline.api.engine import load_engine
     from nsh_pipeline.config import load_params
 
@@ -209,7 +210,7 @@ def main(argv=None) -> list[dict]:  # pragma: no cover - thin CLI over run_due (
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     params = load_params(args.params)
     settings = api_settings(params)
-    runs = run_due(ReportStore(settings["reports_file"]), build_runner(settings, load_engine(settings, params)))
+    runs = run_due(default_stores(settings)[1], build_runner(settings, load_engine(settings, params)))
     print(json.dumps(runs, indent=2))
     return runs
 

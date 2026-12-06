@@ -1,0 +1,197 @@
+{
+  "split": "validation",
+  "questions": 40,
+  "latency_budget_ms": 8000,
+  "candidates": [
+    {
+      "name": "qwen2.5-coder-1.5b-untuned",
+      "backend": "ollama",
+      "model": "qwen2.5-coder:1.5b",
+      "questions": 40,
+      "accuracy": 0.5,
+      "valid_sql_rate": 0.8,
+      "llm_errors": 0,
+      "latency_p50_ms": 1735.8,
+      "latency_p95_ms": 3374.4,
+      "by": {
+        "difficulty:easy": 0.6923,
+        "difficulty:hard": 0.3077,
+        "difficulty:medium": 0.5,
+        "domain:billing": 0.5714,
+        "domain:cards": 0.6667,
+        "domain:claims": 0.4286,
+        "domain:eligibility": 0.2857,
+        "domain:reserves": 0.6667,
+        "domain:support": 0.4286
+      },
+      "failures": [
+        {
+          "id": "q027",
+          "correct": false,
+          "status": "refused",
+          "sql": null,
+          "error": null,
+          "latency_ms": 2057.3
+        },
+        {
+          "id": "q036",
+          "correct": false,
+          "status": "ok",
+          "sql": "SELECT c.state, AVG(CASE WHEN s.status = 'Denied' THEN 1.0 ELSE 0.0 END) AS substantiation_rate FROM swipes_view AS s JOIN clients_view AS c ON s.client_id = c.client_id WHERE s.is_debit_card = TRUE AND s.service_date >= CAST('2025-04-01' AS DATE) AND s.service_date < CAST('2025-07-01' AS DATE) GROUP BY c.state ORDER BY substantiation_rate DESC, c.state LIMIT 3",
+          "error": null,
+          "latency_ms": 3471.2
+        },
+        {
+          "id": "q047",
+          "correct": false,
+          "status": "refused",
+          "sql": null,
+          "error": null,
+          "latency_ms": 2222.5
+        },
+        {
+          "id": "q056",
+          "correct": false,
+          "status": "refused",
+          "sql": null,
+          "error": null,
+          "latency_ms": 3066.2
+        },
+        {
+          "id": "q061",
+          "correct": false,
+          "status": "ok",
+          "sql": "SELECT c.client_name, COUNT(m.client_id) AS enrolled_count FROM clients_view AS c JOIN members_view AS m ON m.client_id = c.client_id GROUP BY c.client_name ORDER BY enrolled_count DESC LIMIT 5",
+          "error": null,
+          "latency_ms": 1454.2
+        },
+        {
+          "id": "q066",
+          "correct": false,
+          "status": "refused",
+          "sql": null,
+          "error": null,
+          "latency_ms": 3782.2
+        },
+        {
+          "id": "q071",
+          "correct": false,
+          "status": "refused",
+          "sql": null,
+          "error": null,
+          "latency_ms": 3043.9
+        },
+        {
+          "id": "q072",
+          "correct": false,
+          "status": "refused",
+          "sql": null,
+          "error": null,
+          "latency_ms": 2392.5
+        },
+        {
+          "id": "q077",
+          "correct": false,
+          "status": "ok",
+          "sql": "SELECT SUM(denied_usd) / NULLIF(SUM(requested_usd), 0) AS denial_share FROM claims_view LIMIT 1000",
+          "error": null,
+          "latency_ms": 1722.8
+        },
+        {
+          "id": "q082",
+          "correct": false,
+          "status": "ok",
+          "sql": "SELECT COUNT(*) AS num_claims FROM claims_view WHERE created_date = CAST('2025-05-01' AS DATE) LIMIT 1000",
+          "error": null,
+          "latency_ms": 1561.3
+        },
+        {
+          "id": "q091",
+          "correct": false,
+          "status": "refused",
+          "sql": null,
+          "error": null,
+          "latency_ms": 2372.4
+        },
+        {
+          "id": "q117",
+          "correct": false,
+          "status": "ok",
+          "sql": "SELECT DATE_TRUNC('MONTH', t.created_date) AS month, AVG(CASE WHEN t.sla_breached THEN 1.0 ELSE 0.0 END) AS sla_breach_rate FROM tickets_view_qs AS t GROUP BY month ORDER BY month LIMIT 1000",
+          "error": null,
+          "latency_ms": 1687.7
+        },
+        {
+          "id": "q126",
+          "correct": false,
+          "status": "ok",
+          "sql": "SELECT priority, COUNT(*) * 1.0 / SUM(COUNT(*)) OVER () AS open_share FROM tickets_view_qs WHERE is_open GROUP BY priority ORDER BY priority LIMIT 1000",
+          "error": null,
+          "latency_ms": 1294.4
+        },
+        {
+          "id": "q131",
+          "correct": false,
+          "status": "ok",
+          "sql": "SELECT AVG(CASE WHEN sla_breached THEN 1.0 ELSE 0.0 END) AS sla_breach_rate FROM tickets_view_qs WHERE ticket_type = 'Substantiation' LIMIT 1000",
+          "error": null,
+          "latency_ms": 1442.8
+        },
+        {
+          "id": "q147",
+          "correct": false,
+          "status": "refused",
+          "sql": null,
+          "error": null,
+          "latency_ms": 2707.6
+        },
+        {
+          "id": "q156",
+          "correct": false,
+          "status": "ok",
+          "sql": "SELECT SUM(total_billed_usd) AS total_billed_usd FROM bills_view WHERE billing_month BETWEEN CAST('2025-01-01' AS DATE) AND CAST('2025-06-01' AS DATE) LIMIT 1000",
+          "error": null,
+          "latency_ms": 1619.7
+        },
+        {
+          "id": "q161",
+          "correct": false,
+          "status": "ok",
+          "sql": "SELECT c.client_type, SUM(b.premium_usd) / SUM(SUM(b.premium_usd)) OVER () AS premium_share FROM book_of_business AS b JOIN clients_view AS c ON b.client_id = c.client_id WHERE c.state = 'CA' GROUP BY c.client_type ORDER BY premium_share DESC LIMIT 1000",
+          "error": null,
+          "latency_ms": 2207.7
+        },
+        {
+          "id": "q181",
+          "correct": false,
+          "status": "ok",
+          "sql": "SELECT SUM(members) AS member_months, SUM(premium_usd) AS premium_usd, SUM(claims_paid_usd) AS claims_paid_usd, SUM(premium_usd) / NULLIF(SUM(members), 0) AS premium_pmpm, SUM(claims_paid_usd) / NULLIF(SUM(members), 0) AS claims_pmpm, SUM(claims_paid_usd) / NULLIF(SUM(premium_usd), 0) AS medical_loss_ratio FROM pmpm_monthly WHERE month >= CAST('2025-04-01' AS DATE) AND month < CAST('2025-07-01' AS DATE) GROUP BY month ORDER BY month LIMIT 1000",
+          "error": null,
+          "latency_ms": 3374.4
+        },
+        {
+          "id": "q189",
+          "correct": false,
+          "status": "ok",
+          "sql": "SELECT CAST(effective_date AS DATE) AS month, SUM(amount_usd) / NULLIF(SUM(amount_usd) FILTER(WHERE source = 'manual'), 0) AS manual_ledger_share FROM ledger_view WHERE source = 'manual' GROUP BY CAST(effective_date AS DATE) ORDER BY month LIMIT 1000",
+          "error": null,
+          "latency_ms": 1373.1
+        },
+        {
+          "id": "q194",
+          "correct": false,
+          "status": "ok",
+          "sql": "SELECT AVG(CASE WHEN t.is_open THEN NULL ELSE t.days_to_close END) AS avg_time_to_close FROM tickets_view_qs AS t WHERE t.is_open = FALSE LIMIT 1000",
+          "error": null,
+          "latency_ms": 2090.9
+        }
+      ],
+      "error": null
+    }
+  ],
+  "selected": "qwen2.5-coder-1.5b-untuned",
+  "selected_model": "qwen2.5-coder:1.5b",
+  "production": null,
+  "promote": true,
+  "reason": "qwen2.5-coder-1.5b-untuned is the most accurate within the latency budget"
+}

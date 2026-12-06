@@ -1,0 +1,287 @@
+# Monitor and retrain (final phase, Hiral): every day, and by hand, check the latest month for drift and decay in
+# both models, retrain when monitoring says so, and redeploy the API after a promotion. See docs/deployment.md
+# (Monitor and retrain) and docs/runbooks.md.
+#
+#   1 data       released dataset -> processed -> training set + monthly feed + warehouse (production scores)
+#   2 monitor    LLM: monitoring.run · denial model: monitoring.denial (against the registry's production model)
+#   3 denial     retraining.run (its own guards: decision, cooldown, weekly limit, labelled rows) -> promoted?
+#                -> start the Deploy workflow (re-scores swipe_risk with the new model, smoke tests, rolls back)
+#   4 LLM        a retrain decision needs a GPU: submitted to Vertex AI when the project has GPU quota, otherwise
+#                recorded as deferred (decision 164) and emailed
+#   5 record     decisions + retrain report as an artifact, the run summary, email (retraining.run and step 4)
+#
+# Pull requests that change this file run everything read-only: the registry is only read, retraining runs with
+# --dry-run, nothing is deployed and the retrain history is not saved.
+name: Monitor and retrain
+
+on:
+  schedule:
+    - cron: "30 6 * * *"             # daily, 06:30 UTC
+  workflow_dispatch:
+    inputs:
+      period:
+        description: "Month to monitor, YYYY-MM (empty: the latest month in the feed)"
+        required: false
+        default: ""
+      scenario:
+        description: "Rehearse a drift scenario (params.yaml -> stream.scenarios)"
+        type: choice
+        options: [none, data_shift, schema_change, question_drift, late_labels, concept_drift]
+        default: none
+      force:
+        description: "Retrain (denial model and LLM) even if monitoring or the guards say no"
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - ".github/workflows/monitor-and-retrain.yml"
+
+permissions:
+  contents: read
+  id-token: write                    # keyless GCP login (Workload Identity Federation)
+  actions: write                     # start the Deploy workflow after a promotion
+
+concurrency:
+  group: monitor-and-retrain-${{ github.ref }}
+  cancel-in-progress: false          # never cancel a run halfway through a registry push
+
+env:
+  REGISTRY_BACKEND: gcp
+  GCP_PROJECT_ID: nsh-capstone-hiral
+  GCP_WIF_PROVIDER: projects/711808422691/locations/global/workloadIdentityPools/github/providers/github-repo
+  GCP_SERVICE_ACCOUNT: nsh-model-ci@nsh-capstone-hiral.iam.gserviceaccount.com
+  STATE_URI: gs://nsh-capstone-hiral-vertex/state/retraining   # retrain history (cooldown, weekly limit)
+  SMTP_HOST: smtp.gmail.com
+  SMTP_PORT: "587"
+  SMTP_USER: nshcapestonealerts@gmail.com
+  ALERT_EMAIL_FROM: nshcapestonealerts@gmail.com
+  CI_N_TRIALS: "3"
+  READ_ONLY: ${{ github.event_name == 'pull_request' && '1' || '0' }}
+  SCENARIO: ${{ inputs.scenario != 'none' && inputs.scenario || '' }}
+
+jobs:
+  monitor:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install -e .
+
+      - name: Authenticate to GCP (Workload Identity Federation)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.GCP_WIF_PROVIDER }}
+          service_account: ${{ env.GCP_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Read alert secrets from GCP Secret Manager
+        id: secrets
+        uses: google-github-actions/get-secretmanager-secrets@v2
+        with:
+          secrets: |-
+            smtp_password:${{ env.GCP_PROJECT_ID }}/smtp-password
+            alert_email_to:${{ env.GCP_PROJECT_ID }}/alert-email-to
+
+      - name: 1 Data (dataset -> processed -> training set, feed, warehouse with production scores)
+        run: |
+          set -euo pipefail
+          as_of="$(python -c "import yaml; print(yaml.safe_load(open('params.yaml'))['reference_date'])")"
+          python -m nsh_pipeline.acquire.download --params params.yaml --out-dir data/raw
+          python -m nsh_pipeline.preprocess.run --raw-dir data/raw --out-dir data/processed --as-of "$as_of"
+          python -m nsh_pipeline.modeling.build --processed-dir data/processed --raw-dir data/raw --params params.yaml
+          python -m nsh_pipeline.stream.feed --processed-dir data/processed --params params.yaml
+          python -m nsh_pipeline.scoring.run --processed-dir data/processed --params params.yaml
+          python -m nsh_pipeline.semantic.warehouse --processed-dir data/processed --params params.yaml
+          python -m nsh_pipeline.semantic.golden --params params.yaml
+
+      - name: Production model and period
+        id: prod
+        env:
+          PERIOD_INPUT: ${{ inputs.period }}
+        run: |
+          set -euo pipefail
+          python - <<'EOF' >> "$GITHUB_OUTPUT"
+          import os, pathlib
+          from nsh_pipeline.config import load_params
+          from nsh_pipeline.registry.backends import make_registry
+          from nsh_pipeline.registry.bundle import extract_bundle
+          registry = make_registry(load_params("params.yaml")["registry"])
+          record = registry.get_production()
+          folder = extract_bundle(registry.fetch(record["version"], "build/production/download"), "build/production")
+          print(f"version={record['version']}")
+          feed = pathlib.Path(load_params("params.yaml")["data_feed"]["out_dir"])
+          months = sorted(p.name for p in feed.iterdir() if p.is_dir())
+          print(f"period={os.environ.get('PERIOD_INPUT') or months[-1]}")
+          EOF
+          cat "$GITHUB_OUTPUT"
+
+      - name: 2 Monitor (LLM + denial model)
+        id: monitor
+        env:
+          PERIOD: ${{ steps.prod.outputs.period }}
+          VERSION: ${{ steps.prod.outputs.version }}
+        run: |
+          set -uo pipefail
+          scenario=(); if [ -n "$SCENARIO" ]; then scenario=(--scenario "$SCENARIO"); fi
+          python -m nsh_pipeline.monitoring.run --period "$PERIOD" "${scenario[@]}"; llm_code=$?
+          python -m nsh_pipeline.monitoring.denial --period "$PERIOD" "${scenario[@]}" \
+            --model-dir build/production/model --model-version "$VERSION"; denial_code=$?
+          read_retrain() { python -c "import json,sys; print(str(json.load(open(sys.argv[1])).get('retrain', False)).lower())" "$1" 2>/dev/null || echo missing; }
+          {
+            echo "llm_retrain=$(read_retrain "reports/monitoring/$PERIOD/decision.json")"
+            echo "denial_retrain=$(read_retrain "reports/monitoring/denial/$PERIOD/decision.json")"
+            echo "llm_code=$llm_code"
+            echo "denial_code=$denial_code"
+          } | tee -a "$GITHUB_OUTPUT"
+
+      # Quality events -> Cloud Logging (log arp-quality) -> alerts "NSH: accuracy drop" and "NSH: drift detected".
+      - name: Quality events (accuracy drop, drift) for the alerts
+        if: always() && env.READ_ONLY != '1' && steps.prod.outputs.period != ''
+        env:
+          PERIOD: ${{ steps.prod.outputs.period }}
+        run: |
+          python -m nsh_pipeline.deploy.quality monitoring --decision "reports/monitoring/$PERIOD/decision.json" --model llm
+          python -m nsh_pipeline.deploy.quality monitoring --decision "reports/monitoring/denial/$PERIOD/decision.json" \
+            --model denial
+
+      - name: 3 Denial model retraining (retraining.run, with its guards)
+        id: retrain
+        env:
+          PERIOD: ${{ steps.prod.outputs.period }}
+          FORCE: ${{ inputs.force && '1' || '0' }}
+          SMTP_PASSWORD: ${{ steps.secrets.outputs.smtp_password }}
+          ALERT_EMAIL_TO: ${{ steps.secrets.outputs.alert_email_to }}
+        run: |
+          set -uo pipefail
+          # CI settings: fewer Optuna trials, as in the model pipeline workflow.
+          python - <<'EOF'
+          import os, yaml
+          p = yaml.safe_load(open("params.yaml"))
+          p["model"]["n_trials"] = int(os.environ["CI_N_TRIALS"])
+          yaml.safe_dump(p, open("params.ci.yaml", "w"), sort_keys=False)
+          EOF
+          mkdir -p reports/retraining
+          gcloud storage cp "$STATE_URI/history.jsonl" reports/retraining/history.jsonl 2>/dev/null \
+            || echo "no retrain history yet"
+          flags=(); [ "$FORCE" = 1 ] && flags+=(--force); [ "$READ_ONLY" = 1 ] && flags+=(--dry-run)
+          python -m nsh_pipeline.retraining.run --period "$PERIOD" --params params.ci.yaml "${flags[@]}" \
+            | tee retrain_stdout.json; code=${PIPESTATUS[0]}
+          # retrain.json is written by real runs; a dry run only prints its plan (outcome "planned").
+          outcome="$(python - "reports/retraining/$PERIOD/retrain.json" retrain_stdout.json <<'EOF'
+          import json, pathlib, sys
+          for path in map(pathlib.Path, sys.argv[1:]):
+              text = path.read_text() if path.exists() else ""
+              if "{" in text:
+                  print(json.loads(text[text.index("{"):]).get("outcome"))
+                  break
+          else:
+              print("none")
+          EOF
+          )"
+          if [ "$READ_ONLY" != 1 ] && [ -f reports/retraining/history.jsonl ]; then
+            gcloud storage cp reports/retraining/history.jsonl "$STATE_URI/history.jsonl"
+          fi
+          echo "outcome=$outcome" | tee -a "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+      - name: Redeploy the API with the promoted model
+        if: steps.retrain.outputs.outcome == 'deployed' && env.READ_ONLY != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy.yml --ref main --repo "$GITHUB_REPOSITORY"
+
+      - name: 4 LLM retraining (guards, then a GPU)
+        id: llm
+        if: steps.monitor.outputs.llm_retrain == 'true' || (inputs.force && github.event_name == 'workflow_dispatch')
+        env:
+          PERIOD: ${{ steps.prod.outputs.period }}
+          FORCE: ${{ inputs.force && '1' || '0' }}
+          SMTP_PASSWORD: ${{ steps.secrets.outputs.smtp_password }}
+          ALERT_EMAIL_TO: ${{ steps.secrets.outputs.alert_email_to }}
+        run: |
+          set -uo pipefail
+          # Guards (params.yaml -> llm_retraining): cooldown, weekly limit, new golden questions. The history lives in
+          # GCS so they hold across runs; only a started job counts. force (manual run) overrides them.
+          mkdir -p reports/retraining
+          hist=reports/retraining/llm_history.jsonl
+          gcloud storage cp "$STATE_URI/llm_history.jsonl" "$hist" 2>/dev/null || echo "no LLM retrain history yet"
+          python -m nsh_pipeline.retraining.llm_guards check --history "$hist" | tee reports/retraining/llm_guards.json
+          allowed="$(python -c "import json; print(str(json.load(open('reports/retraining/llm_guards.json'))['allowed']).lower())")"
+          gpus="$(gcloud compute project-info describe --project "$GCP_PROJECT_ID" \
+            --format='value(quotas.limit)' --flatten=quotas --filter='quotas.metric=GPUS_ALL_REGIONS' 2>/dev/null || echo 0)"
+          if [ "$allowed" != true ] && [ "$FORCE" != 1 ]; then
+            result=blocked
+          elif [ "${gpus%.*}" -ge 1 ] 2>/dev/null && [ "$READ_ONLY" != 1 ]; then
+            python -m nsh_pipeline.finetune.vertex --command retrain && result=submitted || result=failed
+          else
+            result=deferred
+          fi
+          mapfile -t reasons < <(python -c "import json; [print('--reason=' + r) for r in json.load(open('reports/retraining/llm_guards.json'))['reasons']]")
+          python -m nsh_pipeline.retraining.llm_guards record --history "$hist" --result "$result" --period "$PERIOD" "${reasons[@]}"
+          if [ "$READ_ONLY" != 1 ]; then
+            gcloud storage cp "$hist" "$STATE_URI/llm_history.jsonl"
+          fi
+          echo "result=$result" | tee -a "$GITHUB_OUTPUT"
+          RESULT="$result" GPUS="$gpus" python - <<'EOF'
+          import json, os
+          from nsh_pipeline.utils.alerts import send_alert
+          period, result = os.environ["PERIOD"], os.environ["RESULT"]
+          decision = json.load(open(f"reports/monitoring/{period}/decision.json"))
+          guards = json.load(open("reports/retraining/llm_guards.json"))
+          why = {"deferred": "no GPU in the project (GPUS_ALL_REGIONS = %s). Fine-tune on the team's GPUs and register "
+                             "the export with the 'LLM fine-tune and register' workflow, source=upload (decision 187)"
+                             % os.environ["GPUS"],
+                 "blocked": "retrain guards: " + "; ".join(guards["reasons"]),
+                 "submitted": "fine-tuning job submitted to Vertex AI", "failed": "the Vertex AI submission failed"}
+          print(f"LLM retrain {result}: {why[result]}")
+          if os.environ.get("READ_ONLY") != "1":
+              send_alert(f"[NSH] LLM retrain {result} for {period}", why[result],
+                         {"period": period, "reasons": decision.get("reasons"), "guards": guards})
+          EOF
+
+      - name: 5 Summary
+        if: always()
+        env:
+          PERIOD: ${{ steps.prod.outputs.period }}
+          VERSION: ${{ steps.prod.outputs.version }}
+        run: |
+          {
+            echo "### Monitor and retrain: ${PERIOD:-?} ${SCENARIO:+(scenario $SCENARIO)}${READ_ONLY/1/ (read-only)}"
+            echo "| | |"
+            echo "|---|---|"
+            echo "| production denial model | ${VERSION:-?} |"
+            echo "| LLM monitor: retrain | ${{ steps.monitor.outputs.llm_retrain }} (exit ${{ steps.monitor.outputs.llm_code }}) |"
+            echo "| denial monitor: retrain | ${{ steps.monitor.outputs.denial_retrain }} (exit ${{ steps.monitor.outputs.denial_code }}) |"
+            echo "| denial retraining | ${{ steps.retrain.outputs.outcome }} |"
+            echo "| LLM retraining | ${{ steps.llm.outputs.result || 'not needed' }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload decisions and the retrain report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: monitor-and-retrain-${{ github.run_id }}
+          if-no-files-found: ignore
+          path: |
+            reports/monitoring/
+            reports/retraining/
+
+      # Exit code 2 = monitoring could not run (e.g. a schema error in the feed): someone must fix the feed.
+      - name: Fail when monitoring or retraining could not run
+        if: steps.monitor.outputs.llm_code == '2' || steps.monitor.outputs.denial_code == '2' || steps.retrain.outputs.code == '1'
+        run: |
+          echo "::error::monitoring exit ${{ steps.monitor.outputs.llm_code }}/${{ steps.monitor.outputs.denial_code }}, retraining exit ${{ steps.retrain.outputs.code }}: see the artifact"
+          exit 1

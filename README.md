@@ -32,6 +32,8 @@ it, cleans it into reporting tables, checks it for anomalies and bias, and versi
 19. [Validation & sensitivity analysis (phase 2)](#19-validation--sensitivity-analysis-phase-2)
 20. [Model bias & fairness-aware selection (phase 2)](#20-model-bias--fairness-aware-selection-phase-2)
 21. [Training data (phase 2)](#21-training-data-phase-2)
+22. [Model registry, rollback, CI/CD & alerts (phase 2)](#22-model-registry-rollback-cicd--alerts-phase-2)
+23. [Cloud deployment & continuous deployment (phase 3)](#23-cloud-deployment--continuous-deployment-phase-3)
 
 ---
 
@@ -845,6 +847,72 @@ data/training/dataset_card.json   # label rule, features, split dates, rows and 
 Tests: `pytest tests/modeling/test_dataset_contract.py tests/modeling/test_training_sample.py
 tests/modeling/test_features.py tests/modeling/test_split.py tests/modeling/test_build.py
 tests/generate/test_denial_model.py`. Decisions: rows 21–26 in [docs/decisions.md](docs/decisions.md).
+
+## 22. Model registry, rollback, CI/CD & alerts (phase 2)
+
+Owner: Hiral. Full details: [docs/model_registry.md](docs/model_registry.md).
+
+The last stage of the model pipeline (`dvc repro register`) decides whether the selected model may replace
+production. It is **promoted only when all four checks pass**: the validation gate, the bias gate, the selected
+model's test metrics against the minimums, and **beating production's PR-AUC with production re-scored on the same
+test split**. Otherwise production is kept (an automatic rollback) and the reason is recorded.
+
+| Piece | How |
+|---|---|
+| Registry | GCP Artifact Registry, generic repository `nsh-models`: package `nsh-denial-model` (one version per promoted model: model + manifest + validation and bias reports) and `nsh-denial-model-production` (the production pointer; newest version wins). `local` backend for local runs, tests and pull requests |
+| Versions | `v<UTC time>-<commit>`, e.g. `v20261204-182504-fa01231`: they sort by time and point to the code |
+| Manual rollback | `python -m nsh_pipeline.registry.rollback --previous --reason "..."` or `--to <version>` |
+| CI/CD | `.github/workflows/train.yml` runs the whole pipeline in the `Dockerfile.train` image: pull requests against a local registry, `main` against GCP |
+| Keyless login | Workload Identity Federation: GitHub's OIDC token is exchanged for short-lived credentials of `nsh-model-ci`, which may write to `nsh-models` only. No keys and no GitHub secrets |
+| Alerts | Email on promotion, kept production, blocked gate and failure; the SMTP password and recipients live in GCP Secret Manager |
+
+```bash
+dvc repro register                                   # the whole model pipeline, ending in a push or a recorded rollback
+python -m nsh_pipeline.registry.rollback --previous --reason "drift after release"
+```
+
+Runs: [Model pipeline workflow](https://github.com/jaira26/nsh-data-pipeline/actions/workflows/train.yml) (each run's summary shows the registry decision).
+
+Tests: `pytest tests/registry`. Decisions: see the registry rows in [docs/decisions.md](docs/decisions.md).
+
+## 23. Cloud deployment & continuous deployment (phase 3)
+
+Owner: Hiral. Full details: [docs/deployment.md](docs/deployment.md).
+
+The Ask API runs on **Cloud Run** (`arp-api`, us-east1, authenticated) with the registry's production denial model
+**baked into the image**, so one image is one model version and rolling back a revision also rolls back the model.
+
+| Piece | How |
+|---|---|
+| Infrastructure as code | `deploy/setup.sh`: Docker repository + image cleanup, runtime service account (Firestore only), least-privilege CI roles, the service, who may call it, a monthly budget alert, Vertex AI bucket + job identity, Firestore, the scheduled reports job. Idempotent; `DRY_RUN=1` |
+| Saved reports & schedules | Firestore (`reports`, `feedback`) on Cloud Run; Cloud Scheduler starts the Cloud Run job `arp-reports` (`reports run-due`) every hour |
+| Re-score before redeploy | the deploy re-scores every swipe (`swipe_risk`) with the production model before building the warehouse; the stage step refuses scores from another model |
+| LLM CI + nightly eval | `.github/workflows/llm-ci.yml`: the text-to-SQL stack's lint + tests and the offline eval gate (validation + adversarial) on PRs, main and every night |
+| Local LLM stack | `docker-compose.llm.yaml`: Ollama with the fine-tuned model (or the base 1.5B) + the serving image with `api.engine: nl2sql` |
+| Monitor and retrain | `.github/workflows/monitor-and-retrain.yml`: daily monitoring of both models, guarded denial-model retraining → automatic redeploy, guarded LLM retrain (cooldown, weekly limit) on Vertex AI when a GPU is available (else deferred + email) |
+| LLM service | `arp-llm`: Qwen2.5-Coder-1.5B in Ollama on Cloud Run, **CPU only**, private (ID tokens); `.github/workflows/llm-deploy.yml` → candidate → smoke → 100 % → rollback, then the API on `API_ENGINE=nl2sql` as a no-traffic revision, switched with `switch_api`; email **New LLM deployed** |
+| LLM registry | `nsh-sql-model` in `nsh-models`; `.github/workflows/finetune.yml` registers a fine-tuned export (eval + fairness gates), promotes it only if not worse than production, then deploys it |
+| Observability | Cloud Monitoring dashboard **NSH ARP: serving (arp-api)**, log-based metrics from the audit lines, deployments and quality events, 7 email alerts (errors, p95 > 20 s, deployments, reports job, accuracy drop, leaks, drift), each with a runbook in [docs/runbooks.md](docs/runbooks.md) |
+| Deploy | `deploy/deploy.sh`: stage the production model → skip if already live → build and push → new revision with **no traffic** → smoke test `/health` (model version) and `/predict` → 100 % traffic → smoke test again → **automatic rollback** if it fails |
+| Record | `reports/deploy/deployment.json` + `history.jsonl`, Cloud Logging (`arp-deployments`), an alert email on failure or rollback |
+| Reporting app | `arp-ui`: Het's Streamlit app from the API's image, private (ID tokens; open with `gcloud run services proxy arp-ui`); `deploy/ui_deploy.sh` after every API deploy → candidate → smoke (**the app asks demo question 1**) → 100 % → rollback |
+| Demo day | `deploy/demo_day.sh on`: min instances 1 on the API, LLM and app, warm-up every 5 minutes, the 7 demo answers cached, previous revisions tagged for a one-command rollback; `off` afterwards |
+| CD | `.github/workflows/deploy.yml`: deploys when the model pipeline on `main` **promotes** a model, when serving code changes on `main`, or by hand; pull requests run lint and tests (label `deploy-test` for a full deploy from the branch). Keyless, like phase 2 |
+| Cost | scale to zero, at most 3 instances, 10 newest images kept, 50 USD budget alert |
+
+```bash
+GCP_PROJECT_ID=nsh-capstone-hiral bash deploy/setup.sh     # infrastructure (once; safe to re-run)
+GCP_PROJECT_ID=nsh-capstone-hiral bash deploy/deploy.sh    # deploy production by hand (CI does it automatically)
+GCP_PROJECT_ID=nsh-capstone-hiral bash deploy/demo_day.sh on   # demo day (off afterwards)
+curl -H "Authorization: Bearer $(gcloud auth print-identity-token)" \
+  "$(gcloud run services describe arp-api --region us-east1 --format 'value(status.url)')/health"
+```
+
+Runs: [Deploy workflow](https://github.com/jaira26/nsh-data-pipeline/actions/workflows/deploy.yml); first full deploy from a branch: [run 47600617788](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47600617788).
+
+Final-phase runs: [rollback test](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47680931085) (red on purpose), [nightly eval](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47682870460), [API switched to the LLM](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47701639316), [drift alert](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47701989415), [monitor and retrain, drifted month](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47687131683), [baseline month](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47688577142).
+
+Tests: `pytest tests/deploy tests/registry tests/retraining`. Decisions: rows 156–174 and 187–191 in [docs/decisions.md](docs/decisions.md).
 
 ---
 

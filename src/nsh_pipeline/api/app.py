@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import re
 import time
 import uuid
@@ -64,6 +65,9 @@ DEFAULTS = {
     "denial_model_cache": None,
     "feedback_file": "data/api/feedback.jsonl",
     "reports_file": "data/api/reports.json",
+    "store_backend": "local",           # local files | firestore (Cloud Run; API_STORE_BACKEND overrides)
+    "firestore_database": "(default)",
+    "firestore_project": None,          # default: GCP_PROJECT_ID, else the credentials' project
     "report_templates": [],
     "data_version": None,               # default: the release tag in params.yaml -> dataset.url
 }
@@ -71,9 +75,16 @@ _RELEASE_TAG = re.compile(r"/download/([^/]+)/")
 ENGINE_FAILED = "The engine failed; the error is logged."
 
 
-def api_settings(params: dict) -> dict:
-    """params.yaml -> api with defaults; the data version falls back to the dataset release tag."""
+def api_settings(params: dict, env=None) -> dict:
+    """params.yaml -> api with defaults; the data version falls back to the dataset release tag.
+
+    API_ENGINE (set by deploy/llm_deploy.sh on Cloud Run once the LLM service passes its smoke test) overrides
+    `api.engine`, so the same image serves golden or nl2sql without a rebuild.
+    """
+    env = os.environ if env is None else env
     settings = {**DEFAULTS, **(params.get("api") or {})}
+    if env.get("API_ENGINE"):
+        settings["engine"] = env["API_ENGINE"]
     if not settings["data_version"]:
         match = _RELEASE_TAG.search((params.get("dataset") or {}).get("url") or "")
         settings["data_version"] = match.group(1) if match else None
@@ -90,6 +101,24 @@ class FeedbackStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(record) + "\n")
+
+
+def default_stores(settings: dict, env=None):
+    """(feedback store, report store): local files, or Firestore on Cloud Run.
+
+    API_STORE_BACKEND (set by deploy/deploy.sh on Cloud Run) overrides `api.store_backend`.
+    """
+    env = os.environ if env is None else env
+    backend = env.get("API_STORE_BACKEND") or settings.get("store_backend") or "local"
+    if backend == "firestore":
+        from nsh_pipeline.api.firestore import Firestore, FirestoreFeedbackStore, FirestoreReportStore
+
+        client = Firestore(project=settings.get("firestore_project"),
+                           database=settings.get("firestore_database") or "(default)")
+        return FirestoreFeedbackStore(client), FirestoreReportStore(client)
+    if backend != "local":
+        raise ValueError(f"api.store_backend must be local or firestore, not {backend!r}")
+    return FeedbackStore(settings["feedback_file"]), ReportStore(settings["reports_file"])
 
 
 def _ms(start: float) -> float:
@@ -177,8 +206,10 @@ def create_app(settings: dict, engine, denial_model=None, feedback_store=None, r
     users = load_users(settings["users"])
     cache = AnswerCache(settings["cache_ttl_seconds"], settings["cache_max_entries"])
     metrics = Metrics()
-    feedback_store = feedback_store or FeedbackStore(settings["feedback_file"])
-    report_store = report_store or ReportStore(settings["reports_file"])
+    if feedback_store is None or report_store is None:
+        default_feedback, default_reports = default_stores(settings)
+        feedback_store = feedback_store or default_feedback
+        report_store = report_store or default_reports
     templates = [ReportTemplate(**t) for t in settings.get("report_templates") or []]
     if catalog is None:  # semantic layer only (no warehouse): what tests and a bare API get
         catalog = build_catalog({}, settings.get("report_templates") or [], info={})

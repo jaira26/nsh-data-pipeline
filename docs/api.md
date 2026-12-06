@@ -149,7 +149,7 @@ or id, is rejected (422), so a risk score is never returned next to a member's i
 {"request_id": "5f1c2a9e0b7d4c3e8a6f1d2b3c4e5f60", "rating": "down", "comment": "wrong month"}
 ```
 → `{"status": "recorded", "request_id": "5f1c2a9e…"}`. Stored with the user and role (`api.feedback_file` locally;
-Firestore on Cloud Run).
+Firestore collection `feedback` on Cloud Run).
 
 ## GET /health and GET /metrics
 
@@ -196,8 +196,8 @@ Someone else's report answers 404. Scheduled runs: `python -m nsh_pipeline.api.r
 | `GET /catalog` | the semantic layer and warehouse the app's rail and catalog page show: `views` (name, domain, description, grain, tenant/time column, `columns` with PHI flags and units, `phi_columns`), `metrics`, `glossary`, `sources` (base tables with row counts), `domains` (views and report types per domain), `phi_fields`, `clients_total`, `data_as_of`, `first_month`, `last_month` (decision 149) |
 | `GET /predict/schema` | the features `/predict` accepts and, per categorical feature, the values the production model knows (`api.predict_roles` only) |
 
-## Coming next (same owner)
+## Fairness report (same owner)
 
 | File | Contract |
 |---|---|
-| `reports/fairness/fairness.json` | LLM accuracy per slice (domain, client segment: state, group size, VIP; role; phrasing), largest gap per slice, flagged slices, `passed` |
+| `reports/fairness/fairness.json` | LLM accuracy per slice (domain, client segment: state, group size, VIP; role; phrasing), largest gap per slice, flagged slices, `passed`, and fine-tuning-pair requests for weak slices. Fields in [llm_fairness.md](llm_fairness.md); example in `docs/examples/fairness.json` |
