@@ -172,9 +172,12 @@ Cloud Monitoring within their free tiers, the 10 newest images kept.
 
 ## GPU quota
 
-Both L4 quota requests were denied and the project-wide `GPUS_ALL_REGIONS` limit is 0 (decision 164;
-[deployment.md](deployment.md#gpu-quota)). Anything that asks for a GPU fails with a quota error until a request
-is approved. Check, then request `GPUS_ALL_REGIONS` = 1 first and the L4 quotas after:
+Both L4 quota requests were denied and the Compute Engine limit `GPUS_ALL_REGIONS` is 0 (decision 164), but
+**Vertex AI training has its own quota: 1 Spot T4 per region** (decision 190;
+[deployment.md](deployment.md#gpu-quota)). A fine-tuning job must ask for `NVIDIA_TESLA_T4` with Spot scheduling
+(on-demand T4 and L4 are 0). A job that stays *Pending* for a long time is waiting for a free Spot T4: wait, or
+try another region with Spot T4 quota (`us-east1`, `us-west1`). A Spot job can be stopped by Google; it restarts
+and resumes from its last checkpoint. Compute Engine check:
 
 ```bash
 gcloud compute project-info describe --format='table(quotas.metric,quotas.limit)' --flatten=quotas | grep GPUS_ALL_REGIONS
