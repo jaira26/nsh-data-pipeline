@@ -167,9 +167,20 @@ jobs:
           gcloud storage cp "$STATE_URI/history.jsonl" reports/retraining/history.jsonl 2>/dev/null \
             || echo "no retrain history yet"
           flags=(); [ "$FORCE" = 1 ] && flags+=(--force); [ "$READ_ONLY" = 1 ] && flags+=(--dry-run)
-          python -m nsh_pipeline.retraining.run --period "$PERIOD" --params params.ci.yaml "${flags[@]}"; code=$?
-          outcome="$(python -c "import json,sys; print(json.load(open(sys.argv[1])).get('outcome'))" \
-            "reports/retraining/$PERIOD/retrain.json" 2>/dev/null || echo none)"
+          python -m nsh_pipeline.retraining.run --period "$PERIOD" --params params.ci.yaml "${flags[@]}" \
+            | tee retrain_stdout.json; code=${PIPESTATUS[0]}
+          # retrain.json is written by real runs; a dry run only prints its plan (outcome "planned").
+          outcome="$(python - "reports/retraining/$PERIOD/retrain.json" retrain_stdout.json <<'EOF'
+          import json, pathlib, sys
+          for path in map(pathlib.Path, sys.argv[1:]):
+              text = path.read_text() if path.exists() else ""
+              if "{" in text:
+                  print(json.loads(text[text.index("{"):]).get("outcome"))
+                  break
+          else:
+              print("none")
+          EOF
+          )"
           if [ "$READ_ONLY" != 1 ] && [ -f reports/retraining/history.jsonl ]; then
             gcloud storage cp reports/retraining/history.jsonl "$STATE_URI/history.jsonl"
           fi
