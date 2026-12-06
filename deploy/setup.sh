@@ -19,7 +19,7 @@ eval "$("$PY" - "$PARAMS" <<'PYEOF'
 import shlex, sys, yaml
 d = yaml.safe_load(open(sys.argv[1]))["deploy"]
 for key in ("service", "region", "docker_repository", "runtime_service_account", "cpu", "memory",
-            "min_instances", "max_instances", "concurrency", "timeout_seconds", "keep_images"):
+            "min_instances", "max_instances", "concurrency", "timeout_seconds", "keep_images", "budget_usd"):
     print(f"{key.upper()}={shlex.quote(str(d[key]))}")
 PYEOF
 )"
@@ -33,11 +33,11 @@ step() { echo; echo "== $*"; }
 
 echo "project=$PROJECT region=$REGION service=$SERVICE repo=$DOCKER_REPOSITORY dry_run=$DRY_RUN"
 
-step "1/7 Enable APIs"
+step "1/8 Enable APIs"
 run gcloud services enable run.googleapis.com artifactregistry.googleapis.com iam.googleapis.com \
-    logging.googleapis.com monitoring.googleapis.com --project "$PROJECT"
+    logging.googleapis.com monitoring.googleapis.com billingbudgets.googleapis.com --project "$PROJECT"
 
-step "2/7 Docker repository $DOCKER_REPOSITORY (serving images) + cleanup policy"
+step "2/8 Docker repository $DOCKER_REPOSITORY (serving images) + cleanup policy"
 if exists gcloud artifacts repositories describe "$DOCKER_REPOSITORY" --location "$REGION" --project "$PROJECT"; then
   echo "  exists"
 else
@@ -55,7 +55,7 @@ JSON
 run gcloud artifacts repositories set-cleanup-policies "$DOCKER_REPOSITORY" --location "$REGION" \
     --project "$PROJECT" --policy "$POLICY_FILE" --no-dry-run
 
-step "3/7 Runtime service account $RUN_SA (no roles: the model is inside the image)"
+step "3/8 Runtime service account $RUN_SA (no roles: the model is inside the image)"
 if exists gcloud iam service-accounts describe "$RUN_SA" --project "$PROJECT"; then
   echo "  exists"
 else
@@ -63,7 +63,7 @@ else
       --display-name "Cloud Run runtime: $SERVICE"
 fi
 
-step "4/7 Extra roles for the CI identity $CI_SA (least privilege)"
+step "4/8 Extra roles for the CI identity $CI_SA (least privilege)"
 run gcloud artifacts repositories add-iam-policy-binding "$DOCKER_REPOSITORY" --location "$REGION" \
     --project "$PROJECT" --member "serviceAccount:$CI_SA" --role roles/artifactregistry.writer --quiet
 run gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$CI_SA" \
@@ -73,7 +73,7 @@ run gcloud iam service-accounts add-iam-policy-binding "$RUN_SA" --project "$PRO
 run gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$CI_SA" \
     --role roles/logging.logWriter --condition None --quiet     # deploy records -> Cloud Logging
 
-step "5/7 Cloud Run service $SERVICE (placeholder image until the first deploy)"
+step "5/8 Cloud Run service $SERVICE (placeholder image until the first deploy)"
 if exists gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT"; then
   echo "  exists (each deploy applies the settings from params.yaml)"
 else
@@ -83,7 +83,7 @@ else
       --concurrency "$CONCURRENCY" --timeout "$TIMEOUT_SECONDS" --quiet
 fi
 
-step "6/7 Custom audience \"$SERVICE\" (one CI identity token works for the candidate tag URL and the live URL)"
+step "6/8 Custom audience \"$SERVICE\" (one CI identity token works for the candidate tag URL and the live URL)"
 AUDIENCES="$(gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT" \
     --format 'value(metadata.annotations["run.googleapis.com/custom-audiences"])' 2>/dev/null || true)"
 if [[ "$AUDIENCES" == *"\"$SERVICE\""* ]]; then
@@ -93,7 +93,7 @@ else
       --add-custom-audiences "$SERVICE" --quiet
 fi
 
-step "7/7 Who may call the service (roles/run.invoker)"
+step "7/8 Who may call the service (roles/run.invoker)"
 run gcloud run services add-iam-policy-binding "$SERVICE" --region "$REGION" --project "$PROJECT" \
     --member "serviceAccount:$CI_SA" --role roles/run.invoker --quiet
 if [[ -n "$INVOKERS" ]]; then
@@ -102,6 +102,23 @@ if [[ -n "$INVOKERS" ]]; then
     run gcloud run services add-iam-policy-binding "$SERVICE" --region "$REGION" --project "$PROJECT" \
         --member "$member" --role roles/run.invoker --quiet
   done
+fi
+
+step "8/8 Budget alert: $BUDGET_USD USD a month for $PROJECT (email at 50 %, 90 %, 100 % and forecast 100 %)"
+BILLING_ACCOUNT="$(gcloud billing projects describe "$PROJECT" --format 'value(billingAccountName)' 2>/dev/null || true)"
+BILLING_ACCOUNT="${BILLING_ACCOUNT#billingAccounts/}"
+BUDGET_NAME="$PROJECT monthly"
+if [[ -z "$BILLING_ACCOUNT" ]]; then
+  echo "  no billing account linked to $PROJECT: skipped"
+elif gcloud billing budgets list --billing-account "$BILLING_ACCOUNT" --format 'value(displayName)' 2>/dev/null \
+    | grep -qxF "$BUDGET_NAME"; then
+  echo "  exists"
+else
+  # Emails go to the billing account's admins and users (the project owner): no address in the repository.
+  run gcloud billing budgets create --billing-account "$BILLING_ACCOUNT" --display-name "$BUDGET_NAME" \
+      --budget-amount "${BUDGET_USD}USD" --filter-projects "projects/$PROJECT" \
+      --threshold-rule percent=0.5 --threshold-rule percent=0.9 --threshold-rule percent=1.0 \
+      --threshold-rule percent=1.0,basis=forecasted-spend
 fi
 
 echo

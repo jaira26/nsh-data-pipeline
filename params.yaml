@@ -238,6 +238,7 @@ deploy:
     retries: 5                     # cold start can take a few seconds
     max_latency_ms: 3000
   keep_images: 10                  # older serving images are deleted (cost control)
+  budget_usd: 50                   # monthly budget alert for the project: email at 50 / 90 / 100 % and forecast 100 %
   record_file: reports/deploy/deployment.json
 
 # Final phase (Jairaghavendra): ARP warehouse, golden questions and fine-tuning data. See docs/semantic_layer.md.
