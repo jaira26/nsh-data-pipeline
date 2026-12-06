@@ -144,3 +144,11 @@ def test_load_denial_model_is_none_when_nothing_is_published(tmp_path, stub_mode
     model = load_denial_model({"denial_model_dir": str(stub_model_dir / "best"),
                                "denial_reports_dir": str(reports_dir)}, params)
     assert model.threshold == 0.42
+
+
+def test_engine_can_be_switched_by_environment(monkeypatch):
+    from nsh_pipeline.api.app import api_settings
+
+    assert api_settings({"api": {"engine": "golden"}})["engine"] == "golden"
+    monkeypatch.setenv("API_ENGINE", "nl2sql")             # Cloud Run: deploy/deploy_llm.sh sets this
+    assert api_settings({"api": {"engine": "golden"}})["engine"] == "nl2sql"

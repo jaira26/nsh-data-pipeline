@@ -241,6 +241,19 @@ deploy:
   keep_images: 10                  # older serving images are deleted (cost control)
   budget_usd: 50                   # monthly budget alert for the project: email at 50 / 90 / 100 % and forecast 100 %
   record_file: reports/deploy/deployment.json
+  llm:                             # the LLM service arp-llm (deploy/deploy_llm.sh, Dockerfile.llm; final phase, Kalpan)
+    service: arp-llm
+    image: arp-llm
+    runtime_service_account: arp-llm-run   # no roles; arp-api's account may call it
+    model_name: nsh-sql            # what Ollama serves (= the engine's LLM_MODEL)
+    base_model: qwen2.5-coder:1.5b # served when no fine-tuned bundle is given
+    ollama_version: 0.12.6         # same as docker-compose.llm.yaml
+    cpu: 4                         # 1.5B Q4 on CPU: a few seconds per answer, no GPU quota needed
+    memory: 8Gi
+    min_instances: 0               # 1 during a demo avoids the cold start (model load ~10-20 s)
+    max_instances: 2
+    concurrency: 4                 # = OLLAMA_NUM_PARALLEL
+    timeout_seconds: 300
   require_current_scores: true     # stage refuses a warehouse whose swipe_risk another model scored (re-score first)
   firestore_location: us-east1     # saved reports + feedback on Cloud Run (setup.sh step 10)
   reports_job:                     # Cloud Run job that re-runs and emails due reports (setup.sh step 11)
@@ -498,7 +511,7 @@ stream:
 llm:
   backend: ollama                  # ollama | openai (any OpenAI-compatible server: vLLM, a Vertex AI endpoint)
   base_url: http://localhost:11434
-  model: qwen2.5-coder:7b          # the selected model; nsh-sql-ft:<version> once fine-tuned and promoted
+  model: qwen2.5-coder:1.5b        # the selected model; nsh-sql once fine-tuned and promoted
   temperature: 0.0                 # deterministic: same question, same SQL
   seed: 42
   max_tokens: 512
@@ -514,8 +527,8 @@ nl2sql:
 
 # LLM fine-tuning (final phase, Kalpan). See docs/finetuning.md. Defaults: nsh_pipeline/finetune/settings.py.
 finetune:
-  base_model: Qwen/Qwen2.5-Coder-7B-Instruct
-  quick_model: Qwen/Qwen2.5-Coder-1.5B-Instruct
+  base_model: Qwen/Qwen2.5-Coder-1.5B-Instruct   # small: fine-tunes on one T4, serves on a CPU
+  quick_model: Qwen/Qwen2.5-Coder-0.5B-Instruct
   sft_dir: data/finetune_sft       # chat examples in the engine's prompt format (DVC stage finetune_examples)
   output_dir: models/llm
   reports_dir: reports/finetune
@@ -525,7 +538,7 @@ finetune:
   few_shot: 3                      # = nl2sql.few_shot: training prompt = inference prompt
   max_seq_len: 2048
   lora: {r: 16, alpha: 32, dropout: 0.05}
-  train: {learning_rate: 0.0002, epochs: 2, batch_size: 4, grad_accum: 4}
+  train: {learning_rate: 0.0002, epochs: 2, batch_size: 4, grad_accum: 4, save_steps: 100}
   search:                          # tune: each trial overrides these keys
     - {lora.r: 8, lora.alpha: 16, train.learning_rate: 0.0002}
     - {lora.r: 16, lora.alpha: 32, train.learning_rate: 0.0002}
@@ -535,13 +548,21 @@ finetune:
   selection:
     latency_budget_ms: 8000        # p95 per answer on the serving machine
     min_improvement: 0.0           # accuracy a new model must add over production
-  export: {quantization: Q4_K_M, ollama_name: nsh-sql-ft}
-  vertex:                          # project from GCP_PROJECT_ID; one L4 GPU
+  export: {method: ollama, quantization: Q4_K_M, ollama_name: nsh-sql}   # ollama create --quantize, no llama.cpp
+  vertex:                          # the GPU job runs in the professor's project (Spot T4 quota; Hiral's L4 was denied)
+    project: mlops-514419          # FINETUNE_GCP_PROJECT overrides
     region: us-central1
-    machine_type: g2-standard-8
-    accelerator: NVIDIA_L4
-    staging_bucket: gs://nsh-capstone-hiral-vertex   # created by deploy/setup.sh step 9 (Hiral)
-    service_account: nsh-finetune@nsh-capstone-hiral.iam.gserviceaccount.com   # job identity: this bucket + logs only
+    machine_type: n1-standard-8
+    accelerator: NVIDIA_TESLA_T4
+    accelerator_count: 1
+    spot: true                     # Spot quota = 1 T4; a stopped job resumes from its last checkpoint
+    staging_bucket: gs://mlops-514419-nsh-finetune   # data, code and outputs of each run: runs/<run id>/
+    service_account: ""            # "" = the project's default compute identity
+  publish:                         # the exported model goes to Hiral's registry (serving stays in her project)
+    project: nsh-capstone-hiral
+    location: us-east1
+    repository: nsh-models
+    package: nsh-sql
   mlflow: {experiment: nsh-llm-finetune}
 
 # Denial-model retraining loop (final phase, Kalpan). See docs/retraining.md.

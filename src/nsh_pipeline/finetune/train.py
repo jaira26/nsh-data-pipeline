@@ -1,17 +1,21 @@
 """QLoRA fine-tuning of the open-source SQL model on the chat examples (finetune.dataset).
 
     python -m nsh_pipeline.finetune.train --params params.yaml --dry-run          # any machine: checks only
-    python -m nsh_pipeline.finetune.train --params params.yaml --quick            # 1.5B model, short run
-    python -m nsh_pipeline.finetune.train --params params.yaml                    # 7B on one L4 (Vertex AI)
+    python -m nsh_pipeline.finetune.train --params params.yaml --quick            # small model, short run
+    python -m nsh_pipeline.finetune.train --params params.yaml --merge            # 1.5B on one T4 (Vertex AI)
     python -m nsh_pipeline.finetune.train --params params.yaml --init-adapter models/llm/prod/adapter  # warm start
 
 Method: 4-bit NF4 base model (bitsandbytes), LoRA adapters on every attention and MLP projection (peft),
 supervised fine-tuning on the assistant replies only (trl). The prompt format is the engine's (same code).
+Precision follows the GPU: bf16 on L4/A100, fp16 on T4 (no bf16 support). Checkpoints are saved every
+train.save_steps and a restarted job resumes from the last one (Vertex AI Spot machines can be stopped).
 Every run is an MLflow run: parameters, train/eval loss, data hashes, prompt version, git SHA, adapter.
 The heavy libraries are imported only for a real run (requirements-finetune.txt); --dry-run needs none.
 
-Output (output_dir, default models/llm/<run name>, or $AIP_MODEL_DIR on Vertex AI):
+Output (output_dir, default models/llm/<run name>; gs:// paths are written through Vertex AI's /gcs/ mount):
     adapter/            LoRA adapter + tokenizer
+    merged/             --merge: the adapter merged into the base model (16-bit), ready for export
+    checkpoints/        resumable training state
     run.json            settings, data summary, metrics, MLflow run id
 """
 from __future__ import annotations
@@ -57,6 +61,19 @@ def check_examples(examples: list[dict], max_seq_len: int) -> dict:
             "approx_tokens_max": lengths[-1], "over_max_seq_len": too_long}
 
 
+def local_path(path) -> Path:
+    """gs://bucket/x -> /gcs/bucket/x (Vertex AI mounts Cloud Storage there); other paths unchanged."""
+    text = str(path)
+    return Path("/gcs/" + text[len("gs://"):]) if text.startswith("gs://") else Path(text)
+
+
+def choose_precision(cuda: bool, bf16_supported: bool) -> str:
+    """bf16 where the GPU supports it (L4, A100), fp16 on older GPUs (T4), fp32 on CPU."""
+    if not cuda:
+        return "fp32"
+    return "bf16" if bf16_supported else "fp16"
+
+
 def _filtered(cls, **kwargs):
     """Only the keyword arguments this library version accepts (trl renames arguments between releases)."""
     accepted = set(inspect.signature(cls.__init__).parameters)
@@ -69,15 +86,19 @@ def run_training(settings: dict, train_examples: list[dict], val_examples: list[
     from datasets import Dataset
     from peft import LoraConfig, PeftModel, get_peft_model, prepare_model_for_kbit_training
     from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+    from transformers.trainer_utils import get_last_checkpoint
     from trl import SFTConfig, SFTTrainer
 
     lora, train = settings["lora"], settings["train"]
+    precision = choose_precision(torch.cuda.is_available(),
+                                 torch.cuda.is_available() and torch.cuda.is_bf16_supported())
+    dtype = {"bf16": torch.bfloat16, "fp16": torch.float16, "fp32": torch.float32}[precision]
     tokenizer = AutoTokenizer.from_pretrained(base_model)
     tokenizer.pad_token = tokenizer.pad_token or tokenizer.eos_token
     quant = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_use_double_quant=True,
-                               bnb_4bit_compute_dtype=torch.bfloat16)
+                               bnb_4bit_compute_dtype=dtype)
     model = AutoModelForCausalLM.from_pretrained(base_model, quantization_config=quant, device_map="auto",
-                                                 torch_dtype=torch.bfloat16)
+                                                 torch_dtype=dtype)
     model = prepare_model_for_kbit_training(model)
     if init_adapter:
         model = PeftModel.from_pretrained(model, str(init_adapter), is_trainable=True)
@@ -89,31 +110,35 @@ def run_training(settings: dict, train_examples: list[dict], val_examples: list[
         max_steps=train["max_steps"], per_device_train_batch_size=train["batch_size"],
         per_device_eval_batch_size=train["batch_size"], gradient_accumulation_steps=train["grad_accum"],
         learning_rate=train["learning_rate"], warmup_ratio=train["warmup_ratio"], lr_scheduler_type="cosine",
-        bf16=True, logging_steps=10, eval_strategy="steps", eval_steps=train["eval_steps"], save_strategy="no",
+        bf16=precision == "bf16", fp16=precision == "fp16", logging_steps=10, eval_strategy="steps",
+        eval_steps=train["eval_steps"], save_strategy="steps", save_steps=train["save_steps"], save_total_limit=2,
         seed=settings["seed"], report_to=[], gradient_checkpointing=True, max_length=settings["max_seq_len"],
         max_seq_length=settings["max_seq_len"], assistant_only_loss=True, completion_only_loss=True)
     trainer = _filtered(SFTTrainer, model=model, args=config, train_dataset=Dataset.from_list(train_examples),
                         eval_dataset=Dataset.from_list(val_examples), processing_class=tokenizer, tokenizer=tokenizer)
-    result = trainer.train()
-    metrics = {"train_loss": float(result.training_loss), **{k: float(v) for k, v in trainer.evaluate().items()
-                                                             if isinstance(v, (int, float))}}
+    checkpoints = output_dir / "checkpoints"
+    resume = get_last_checkpoint(str(checkpoints)) if checkpoints.exists() else None   # Spot restart
+    result = trainer.train(resume_from_checkpoint=resume)
+    metrics = {"train_loss": float(result.training_loss), "precision": precision, "resumed": bool(resume),
+               **{k: float(v) for k, v in trainer.evaluate().items() if isinstance(v, (int, float))}}
     trainer.model.save_pretrained(output_dir / "adapter")
     tokenizer.save_pretrained(output_dir / "adapter")
     return metrics
 
 
 def train(params: dict, *, output_dir=None, quick: bool = False, base_model: str | None = None, init_adapter=None,
-          dry_run: bool = False, settings: dict | None = None, trainer=run_training, log_mlflow: bool = True) -> dict:
+          dry_run: bool = False, settings: dict | None = None, trainer=run_training, log_mlflow: bool = True,
+          sft_dir=None, merge: bool = False, merger=None) -> dict:
     settings = settings or finetune_settings(params)
     base_model = base_model or (settings["quick_model"] if quick else settings["base_model"])
-    sft = Path(settings["sft_dir"])
+    sft = local_path(sft_dir or settings["sft_dir"])
     train_examples, val_examples = read_examples(sft / "train.jsonl"), read_examples(sft / "validation.jsonl")
     if quick:
         train_examples, val_examples = train_examples[:400], val_examples[:100]
     data = {"train": check_examples(train_examples, settings["max_seq_len"]),
             "validation": check_examples(val_examples, settings["max_seq_len"])}
     run_name = f"{'dry-' if dry_run else ''}{base_model.split('/')[-1].lower()}-{time.strftime('%Y%m%d-%H%M%S')}"
-    output_dir = Path(output_dir or os.environ.get("AIP_MODEL_DIR") or Path(settings["output_dir"]) / run_name)
+    output_dir = local_path(output_dir or os.environ.get("AIP_MODEL_DIR") or Path(settings["output_dir"]) / run_name)
     output_dir.mkdir(parents=True, exist_ok=True)
     summary = {"run_name": run_name, "base_model": base_model, "init_adapter": str(init_adapter or "") or None,
                "prompt_version": PROMPT_VERSION, "lora": settings["lora"], "train": settings["train"],
@@ -121,6 +146,11 @@ def train(params: dict, *, output_dir=None, quick: bool = False, base_model: str
     started = time.perf_counter()
     summary["metrics"] = {} if dry_run else trainer(settings, train_examples, val_examples, output_dir, base_model,
                                                     init_adapter)
+    if merge and not dry_run:
+        if merger is None:  # pragma: no cover (needs the ML stack)
+            from nsh_pipeline.finetune.export import merge_adapter as merger
+        merger(base_model, output_dir / "adapter", output_dir / "merged")
+        summary["merged"] = str(output_dir / "merged")
     summary["seconds"] = round(time.perf_counter() - started, 1)
     if log_mlflow:
         summary["mlflow_run_id"] = log_run(summary, settings, output_dir)
@@ -159,12 +189,14 @@ def main(argv=None) -> dict:
     parser.add_argument("--init-adapter", default=None, help="warm start from this adapter (production)")
     parser.add_argument("--quick", action="store_true", help="small model and a slice of the data")
     parser.add_argument("--dry-run", action="store_true", help="check data and settings; no model")
+    parser.add_argument("--sft-dir", default=None, help="chat examples folder (default finetune.sft_dir; gs:// ok)")
+    parser.add_argument("--merge", action="store_true", help="also save the adapter merged into the base model")
     parser.add_argument("--no-mlflow", action="store_true")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     summary = train(load_params(args.params), output_dir=args.output_dir, quick=args.quick,
                     base_model=args.base_model, init_adapter=args.init_adapter, dry_run=args.dry_run,
-                    log_mlflow=not args.no_mlflow)
+                    log_mlflow=not args.no_mlflow, sft_dir=args.sft_dir, merge=args.merge)
     print(json.dumps({k: summary[k] for k in ("run_name", "output_dir", "data", "metrics")}, indent=2))
     return summary
 

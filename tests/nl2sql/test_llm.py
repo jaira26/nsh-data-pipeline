@@ -67,3 +67,23 @@ def test_environment_overrides(monkeypatch):
     monkeypatch.setenv("LLM_MODEL", "nsh-sql-ft:v2")
     client = make_client({"model": "qwen2.5-coder:7b"})
     assert (client.base_url, client.model) == ("http://ollama:11434", "nsh-sql-ft:v2")
+
+
+def test_identity_token_for_a_private_cloud_run_service(monkeypatch):
+    monkeypatch.setenv("LLM_AUTH", "gcp_id_token")
+    monkeypatch.setenv("LLM_BASE_URL", "https://arp-llm-x.a.run.app")
+    tokens, now = [], [0.0]
+    http = FakeHTTP([{"message": {"content": "{}"}}] * 3)
+    client = OllamaClient({}, post=http, token_fetcher=lambda aud: tokens.append(aud) or f"t{len(tokens)}",
+                          clock=lambda: now[0])
+    client.chat([])
+    client.chat([])
+    assert tokens == ["https://arp-llm-x.a.run.app"] and http.requests[1][2]["Authorization"] == "Bearer t1"
+    now[0] = 46 * 60                                   # tokens are refreshed before they expire
+    client.chat([])
+    assert http.requests[2][2]["Authorization"] == "Bearer t2"
+
+
+def test_unknown_auth_is_rejected():
+    with pytest.raises(ValueError, match="llm.auth"):
+        OllamaClient({"auth": "basic"})

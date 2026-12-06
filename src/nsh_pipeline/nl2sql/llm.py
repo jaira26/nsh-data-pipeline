@@ -4,6 +4,8 @@ server (vLLM, a Vertex AI endpoint). FakeLLM for tests: every test in this repo 
 All clients are deterministic for the same input (temperature 0, fixed seed) so the same question gives the
 same SQL, and retry transient HTTP errors with exponential backoff. LLM_BASE_URL and LLM_MODEL (environment)
 override params.yaml -> llm, so Cloud Run can point at the deployed Ollama service and model version.
+LLM_AUTH=gcp_id_token (or llm.auth) adds a Google identity token for that URL to every call: the Ollama service on
+Cloud Run (arp-llm) is private, and the API's service account holds roles/run.invoker on it.
 """
 from __future__ import annotations
 
@@ -15,8 +17,12 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Callable, Protocol
 
-DEFAULTS = {"backend": "ollama", "base_url": "http://localhost:11434", "model": "qwen2.5-coder:7b",
-            "temperature": 0.0, "seed": 42, "max_tokens": 512, "timeout_s": 120, "retries": 2, "api_key_env": None}
+DEFAULTS = {"backend": "ollama", "base_url": "http://localhost:11434", "model": "qwen2.5-coder:1.5b",
+            "temperature": 0.0, "seed": 42, "max_tokens": 512, "timeout_s": 120, "retries": 2, "api_key_env": None,
+            "auth": "none"}
+METADATA_TOKEN_URL = ("http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/"
+                      "identity?audience={audience}")
+TOKEN_TTL_S = 45 * 60   # Google ID tokens live one hour
 
 
 class LLMError(RuntimeError):
@@ -48,15 +54,35 @@ def http_json(url: str, payload: dict | None = None, *, timeout: float = 60, hea
         return json.loads(response.read().decode())
 
 
+def metadata_id_token(audience: str) -> str:  # pragma: no cover (only reachable on Google Cloud)
+    request = urllib.request.Request(METADATA_TOKEN_URL.format(audience=audience),
+                                     headers={"Metadata-Flavor": "Google"})
+    with urllib.request.urlopen(request, timeout=5) as response:  # noqa: S310 (fixed metadata URL)
+        return response.read().decode().strip()
+
+
 class _HttpClient:
-    def __init__(self, settings: dict, post: Callable = http_json, sleep: Callable = time.sleep):
+    def __init__(self, settings: dict, post: Callable = http_json, sleep: Callable = time.sleep,
+                 token_fetcher: Callable = metadata_id_token, clock: Callable = time.monotonic):
         self.settings = {**DEFAULTS, **settings}
         self.model = os.environ.get("LLM_MODEL") or self.settings["model"]
         self.base_url = (os.environ.get("LLM_BASE_URL") or self.settings["base_url"]).rstrip("/")
-        self._post, self._sleep = post, sleep
+        self.auth = os.environ.get("LLM_AUTH") or self.settings["auth"] or "none"
+        if self.auth not in ("none", "gcp_id_token"):
+            raise ValueError(f"Unknown llm.auth {self.auth!r}; expected none or gcp_id_token")
+        self._post, self._sleep, self._fetch_token, self._clock = post, sleep, token_fetcher, clock
+        self._token, self._token_at = None, 0.0
+
+    def _auth_headers(self) -> dict:
+        if self.auth != "gcp_id_token":
+            return {}
+        if self._token is None or self._clock() - self._token_at > TOKEN_TTL_S:
+            self._token, self._token_at = self._fetch_token(self.base_url), self._clock()
+        return {"Authorization": f"Bearer {self._token}"}
 
     def _call(self, path: str, payload: dict | None, headers: dict | None = None) -> dict:
         retries = int(self.settings["retries"])
+        headers = {**self._auth_headers(), **(headers or {})}
         for attempt in range(retries + 1):
             try:
                 return self._post(self.base_url + path, payload, timeout=self.settings["timeout_s"], headers=headers)
