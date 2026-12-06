@@ -54,11 +54,22 @@ dvc repro build_warehouse golden finetune_data
 | `pmpm_monthly` | client × month | reserves |
 | `ledger_view` | ledger transaction | reserves |
 | `commissions_view` | client plan x month x AR/AP (+ adjustments) | billing |
+| `swipe_risk` | scored swipe (denial model) | risk |
 
 `book_of_business`, `pmpm_monthly`, `substantiation_rate` and `claims_aging` are the phase-1 feature tables
 that were never merged, now built as governed views. `commissions_view` comes from the generator 2.0
 `commissions` collection; with v1.x data its base table is created empty, so the views are the same for every
-release. Still to add: `swipe_risk` (when the denial-model scoring lands).
+release.
+
+`swipe_risk` is the denial model in the product: `scoring.run` (Kalpan) writes `data/scoring/swipe_risk.parquet`
+and `swipe_risk.json`; the warehouse loads them into `base.swipe_risk` (threshold from the JSON) and the view
+joins each score to its swipe: `client_id`, `service_date`/`service_month`, `service_category`, `amount_usd`,
+`is_debit_card`, `needs_substantiation`, `actual_status`, `denial_probability`, `predicted_denied`, `threshold`,
+`model_version`, `scored_at`. There is no member column: risk is never shown next to a member. Without the
+Parquet (no production model yet, or CI on the sample) the table is empty, so the layer is the same either way;
+`meta.build_info.scoring` records the model version, threshold and scoring time. `--through` cuts it with the
+swipes. `build_warehouse` depends on `data/scoring` in `dvc.yaml`, so a re-score rebuilds the warehouse and the
+golden answers.
 
 ## Semantic layer (`semantic_layer/*.yaml`)
 
@@ -97,7 +108,7 @@ layer.phi_columns()              # {view: (column, ...)} for the validator
 layer.schema_context(views)      # PHI-free schema text for the prompt
 ```
 
-Today: 14 views, 62 metrics, 74 glossary terms (`swipe_risk` follows with the denial-model scoring).
+Today: 15 views, 71 metrics, 78 glossary terms.
 
 Tests (`tests/semantic/test_layer.py`): every governed view has exactly one YAML; column names and types match
 `DESCRIBE`; every metric runs; database values are inside each enum; tenant and time columns exist;
@@ -119,7 +130,10 @@ writes one JSON line per question:
  "template_id": "by_dim|swipes_view|denial_rate|service_category"}
 ```
 
-- **Domains**: cards, eligibility, claims, support, billing, reserves (+ risk once `swipe_risk` exists).
+- **Domains**: cards, eligibility, claims, support, billing, reserves, risk. The 20 risk questions (q199-q218)
+  read `swipe_risk`; 20 is a multiple of the 10-slot split pattern, so adding them moved no other question's
+  split. Their expected answers depend on the production model and are regenerated when it is re-scored.
+  q213 is conference demo report 6 (clients with the most high-risk swipes in June 2025).
   **Difficulty**: easy (one view, one aggregate), medium (group by / filter / time), hard (join, ranking, ratio).
 - **Splits**: `dev` 60% (few-shot examples and engine development), `validation` 20% (model selection and
   tuning), `test` 20% (graded once). Stratified by domain × difficulty and deterministic.

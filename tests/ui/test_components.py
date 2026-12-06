@@ -190,7 +190,7 @@ def test_client_calls_the_api_and_forwards_the_signed_in_user(tmp_path):
     signed_in = ApiClient(session=session, identity="accounts.google.com:analyst@example.com")
     assert signed_in.headers == {IAP_HEADER: "accounts.google.com:analyst@example.com"}
     assert signed_in.whoami()["role"] == "internal" and signed_in.health()["engine"] == "fake"
-    assert len(signed_in.catalog()["views"]) == 14
+    assert len(signed_in.catalog()["views"]) == 15
     result = signed_in.ask("Denial rate by service category?")
     assert signed_in.feedback(result["request_id"], "up")["status"] == "recorded"
     report = signed_in.save_report("Denials", result["question"], result["sql"], result["chart"])

@@ -162,7 +162,7 @@ def test_catalog_lists_the_semantic_layer_and_the_warehouse():
     templates = [{"name": "MLR", "domain": "reserves", "question": "q"}]
     info = {"as_of_date": "2025-06-15", "row_counts": {"base.clients": 62, "base.swipes": 10, "clients_view": 60}}
     catalog = build_catalog({}, templates, info=info)
-    assert len(catalog["views"]) == 14 and len(catalog["metrics"]) == 62 and len(catalog["glossary"]) == 74
+    assert len(catalog["views"]) == 15 and len(catalog["metrics"]) == 71 and len(catalog["glossary"]) == 78
     assert catalog["phi_fields"] == 7 and catalog["clients_total"] == 60 and catalog["data_as_of"] == "2025-06-15"
     assert catalog["sources"] == [{"name": "clients", "rows": 62}, {"name": "swipes", "rows": 10}]
     reserves = next(d for d in catalog["domains"] if d["name"] == "reserves")

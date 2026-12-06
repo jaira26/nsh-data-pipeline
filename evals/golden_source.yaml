@@ -2826,3 +2826,293 @@ questions:
       BY 1) SELECT r.month, b.reserve_charges_usd, r.reserves_billed_total_usd FROM r LEFT JOIN b ON b.month = r.month
       ORDER BY r.month
     tolerance: {abs: 0.01, rel: 0, order_matters: true}
+  - id: q199
+    question: How many swipes has the denial model scored?
+    domain: risk
+    difficulty: easy
+    template_id: overall|swipe_risk|scored_swipe_count
+    golden_plan:
+      views: [swipe_risk]
+      metrics: [scored_swipe_count]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT COUNT(*) AS scored_swipe_count FROM swipe_risk
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q200
+    question: How many swipes are flagged as high risk of denial?
+    domain: risk
+    difficulty: easy
+    template_id: overall|swipe_risk|high_risk_swipe_count
+    golden_plan:
+      views: [swipe_risk]
+      metrics: [high_risk_swipe_count]
+      dimensions: []
+      filters: [predicted_denied]
+      time_range: null
+    golden_sql: SELECT COUNT(*) FILTER (WHERE predicted_denied) AS high_risk_swipe_count FROM swipe_risk
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q201
+    question: What is the expected denial rate across all swipes, according to the denial model?
+    domain: risk
+    difficulty: easy
+    template_id: overall|swipe_risk|expected_denial_rate
+    golden_plan:
+      views: [swipe_risk]
+      metrics: [expected_denial_rate]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT AVG(denial_probability) AS expected_denial_rate FROM swipe_risk
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q202
+    question: What share of swipes does the denial model flag as high risk?
+    domain: risk
+    difficulty: easy
+    template_id: overall|swipe_risk|high_risk_rate
+    golden_plan:
+      views: [swipe_risk]
+      metrics: [high_risk_rate]
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT AVG(CASE WHEN predicted_denied THEN 1.0 ELSE 0.0 END) AS high_risk_rate FROM swipe_risk
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q203
+    question: How much money was swiped on high-risk swipes?
+    domain: risk
+    difficulty: easy
+    template_id: overall|swipe_risk|high_risk_amount_usd
+    golden_plan:
+      views: [swipe_risk]
+      metrics: [high_risk_amount_usd]
+      dimensions: []
+      filters: [predicted_denied]
+      time_range: null
+    golden_sql: SELECT SUM(amount_usd) FILTER (WHERE predicted_denied) AS high_risk_amount_usd FROM swipe_risk
+    tolerance: {abs: 0.01, rel: 0, order_matters: false}
+  - id: q204
+    question: How many high-risk swipes also need a receipt?
+    domain: risk
+    difficulty: easy
+    template_id: overall|swipe_risk|high_risk_needing_substantiation
+    golden_plan:
+      views: [swipe_risk]
+      metrics: [high_risk_needing_substantiation]
+      dimensions: []
+      filters: [predicted_denied, needs_substantiation]
+      time_range: null
+    golden_sql: SELECT COUNT(*) FILTER (WHERE predicted_denied AND needs_substantiation) AS high_risk_needing_substantiation
+      FROM swipe_risk
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q205
+    question: Which model version scored the swipes, and what threshold does it use?
+    domain: risk
+    difficulty: easy
+    template_id: null
+    golden_plan:
+      views: [swipe_risk]
+      metrics: []
+      dimensions: []
+      filters: []
+      time_range: null
+    golden_sql: SELECT DISTINCT model_version, threshold FROM swipe_risk ORDER BY model_version
+    tolerance: {abs: 0, rel: 0, order_matters: false}
+  - id: q206
+    question: What is the expected denial rate for each service category?
+    domain: risk
+    difficulty: medium
+    template_id: by_dim|swipe_risk|expected_denial_rate|service_category
+    golden_plan:
+      views: [swipe_risk]
+      metrics: [expected_denial_rate]
+      dimensions: [service_category]
+      filters: []
+      time_range: null
+    golden_sql: SELECT service_category, AVG(denial_probability) AS expected_denial_rate FROM swipe_risk GROUP BY
+      service_category ORDER BY service_category
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q207
+    question: How many high-risk swipes were there each month in the first half of 2025?
+    domain: risk
+    difficulty: medium
+    template_id: null
+    golden_plan:
+      views: [swipe_risk]
+      metrics: [high_risk_swipe_count]
+      dimensions: [service_month]
+      filters: [predicted_denied]
+      time_range: {column: service_date, start: '2025-01-01', end: '2025-06-30'}
+      order_by: [service_month]
+    golden_sql: SELECT service_month, COUNT(*) FILTER (WHERE predicted_denied) AS high_risk_swipe_count FROM swipe_risk WHERE
+      service_date >= DATE '2025-01-01' AND service_date < DATE '2025-07-01' GROUP BY service_month ORDER BY
+      service_month
+    tolerance: {abs: 0, rel: 0, order_matters: true}
+  - id: q208
+    question: What is the high-risk rate for card swipes compared with manual claims?
+    domain: risk
+    difficulty: medium
+    template_id: by_dim|swipe_risk|high_risk_rate|is_debit_card
+    golden_plan:
+      views: [swipe_risk]
+      metrics: [high_risk_rate]
+      dimensions: [is_debit_card]
+      filters: []
+      time_range: null
+    golden_sql: SELECT is_debit_card, AVG(CASE WHEN predicted_denied THEN 1.0 ELSE 0.0 END) AS high_risk_rate FROM swipe_risk
+      GROUP BY is_debit_card ORDER BY is_debit_card
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q209
+    question: What was the expected denial rate in March 2025?
+    domain: risk
+    difficulty: medium
+    template_id: in_month|swipe_risk|expected_denial_rate|2025-03
+    golden_plan:
+      views: [swipe_risk]
+      metrics: [expected_denial_rate]
+      dimensions: []
+      filters: []
+      time_range: {column: service_date, start: '2025-03-01', end: '2025-03-31'}
+    golden_sql: SELECT AVG(denial_probability) AS expected_denial_rate FROM swipe_risk WHERE service_date >= DATE '2025-03-01'
+      AND service_date < DATE '2025-04-01'
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q210
+    question: Of the swipes that need a receipt, what share does the model flag as high risk?
+    domain: risk
+    difficulty: medium
+    template_id: null
+    golden_plan:
+      views: [swipe_risk]
+      metrics: [high_risk_rate]
+      dimensions: []
+      filters: [needs_substantiation]
+      time_range: null
+    golden_sql: SELECT AVG(CASE WHEN predicted_denied THEN 1.0 ELSE 0.0 END) AS high_risk_rate FROM swipe_risk WHERE
+      needs_substantiation
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q211
+    question: Of the decided swipes the model flagged as high risk, what share were actually denied?
+    domain: risk
+    difficulty: medium
+    template_id: overall|swipe_risk|flag_precision
+    golden_plan:
+      views: [swipe_risk]
+      metrics: [flag_precision]
+      dimensions: []
+      filters: [predicted_denied, "actual_status = 'Denied'", "actual_status <> 'Pended'"]
+      time_range: null
+    golden_sql: SELECT COUNT(*) FILTER (WHERE predicted_denied AND actual_status = 'Denied') * 1.0 / NULLIF(COUNT(*) FILTER
+      (WHERE predicted_denied AND actual_status <> 'Pended'), 0) AS flag_precision FROM swipe_risk
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q212
+    question: What share of denied swipes did the denial model flag as high risk?
+    domain: risk
+    difficulty: medium
+    template_id: overall|swipe_risk|denial_recall
+    golden_plan:
+      views: [swipe_risk]
+      metrics: [denial_recall]
+      dimensions: []
+      filters: [predicted_denied, "actual_status = 'Denied'"]
+      time_range: null
+    golden_sql: SELECT COUNT(*) FILTER (WHERE predicted_denied AND actual_status = 'Denied') * 1.0 / NULLIF(COUNT(*) FILTER
+      (WHERE actual_status = 'Denied'), 0) AS denial_recall FROM swipe_risk
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q213
+    question: Which 10 clients have the most high-risk swipes in June 2025?
+    domain: risk
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [clients_view, swipe_risk]
+      metrics: [high_risk_swipe_count]
+      dimensions: [client_name]
+      filters: [predicted_denied]
+      time_range: {column: service_date, start: '2025-06-01', end: '2025-06-30'}
+      order_by: ["high_risk_swipe_count desc"]
+      limit: 10
+    golden_sql: SELECT c.client_name, COUNT(*) AS high_risk_swipe_count FROM swipe_risk r JOIN clients_view c ON r.client_id =
+      c.client_id WHERE r.predicted_denied AND r.service_date >= DATE '2025-06-01' AND r.service_date < DATE
+      '2025-07-01' GROUP BY c.client_name ORDER BY high_risk_swipe_count DESC, c.client_name LIMIT 10
+    tolerance: {abs: 0, rel: 0, order_matters: true}
+  - id: q214
+    question: For decided swipes, how does the expected denial rate compare with the actual denial rate in each service category?
+    domain: risk
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [swipe_risk]
+      metrics: [expected_denial_rate, actual_denial_rate]
+      dimensions: [service_category]
+      filters: ["actual_status <> 'Pended'"]
+      time_range: null
+    golden_sql: SELECT service_category, AVG(denial_probability) AS expected_denial_rate, AVG(CASE WHEN actual_status = 'Denied'
+      THEN 1.0 ELSE 0.0 END) AS actual_denial_rate FROM swipe_risk WHERE actual_status <> 'Pended' GROUP BY
+      service_category ORDER BY service_category
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}
+  - id: q215
+    question: Which 5 clients with at least 100 scored swipes have the highest expected denial rate?
+    domain: risk
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [clients_view, swipe_risk]
+      metrics: [expected_denial_rate, scored_swipe_count]
+      dimensions: [client_name]
+      filters: []
+      time_range: null
+      order_by: ["expected_denial_rate desc"]
+      limit: 5
+    golden_sql: SELECT c.client_name, AVG(r.denial_probability) AS expected_denial_rate, COUNT(*) AS scored_swipe_count FROM
+      swipe_risk r JOIN clients_view c ON r.client_id = c.client_id GROUP BY c.client_name HAVING COUNT(*) >= 100
+      ORDER BY expected_denial_rate DESC, c.client_name LIMIT 5
+    tolerance: {abs: 0.0001, rel: 0, order_matters: true}
+  - id: q216
+    question: Month by month in the first half of 2025, how many denials did the model expect and how many swipes were actually denied?
+    domain: risk
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [swipe_risk]
+      metrics: [expected_denied_swipes, denied_swipes]
+      dimensions: [service_month]
+      filters: ["actual_status = 'Denied'"]
+      time_range: {column: service_date, start: '2025-01-01', end: '2025-06-30'}
+      order_by: [service_month]
+    golden_sql: SELECT service_month, SUM(denial_probability) AS expected_denied_swipes, COUNT(*) FILTER (WHERE actual_status =
+      'Denied') AS denied_swipes FROM swipe_risk WHERE service_date >= DATE '2025-01-01' AND service_date < DATE
+      '2025-07-01' GROUP BY service_month ORDER BY service_month
+    tolerance: {abs: 0.01, rel: 0, order_matters: true}
+  - id: q217
+    question: Which 5 client states have the most high-risk swipes that need a receipt?
+    domain: risk
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [clients_view, swipe_risk]
+      metrics: [high_risk_needing_substantiation]
+      dimensions: [state]
+      filters: [predicted_denied, needs_substantiation]
+      time_range: null
+      order_by: ["high_risk_needing_substantiation desc"]
+      limit: 5
+    golden_sql: SELECT c.state, COUNT(*) FILTER (WHERE r.predicted_denied AND r.needs_substantiation) AS
+      high_risk_needing_substantiation FROM swipe_risk r JOIN clients_view c ON r.client_id = c.client_id GROUP BY
+      c.state ORDER BY high_risk_needing_substantiation DESC, c.state LIMIT 5
+    tolerance: {abs: 0, rel: 0, order_matters: true}
+  - id: q218
+    question: For each service category, what share of decided high-risk swipes were denied and what share of denials were flagged?
+    domain: risk
+    difficulty: hard
+    template_id: null
+    golden_plan:
+      views: [swipe_risk]
+      metrics: [flag_precision, denial_recall]
+      dimensions: [service_category]
+      filters: [predicted_denied, "actual_status = 'Denied'", "actual_status <> 'Pended'"]
+      time_range: null
+    golden_sql: SELECT service_category, COUNT(*) FILTER (WHERE predicted_denied AND actual_status = 'Denied') * 1.0 /
+      NULLIF(COUNT(*) FILTER (WHERE predicted_denied AND actual_status <> 'Pended'), 0) AS flag_precision, COUNT(*)
+      FILTER (WHERE predicted_denied AND actual_status = 'Denied') * 1.0 / NULLIF(COUNT(*) FILTER (WHERE actual_status
+      = 'Denied'), 0) AS denial_recall FROM swipe_risk GROUP BY service_category ORDER BY service_category
+    tolerance: {abs: 0.0001, rel: 0, order_matters: false}

@@ -373,3 +373,23 @@ terms:
     definition: Ledger entry entered by hand rather than by card.
     kind: value
     maps_to: ledger_view.source = 'manual'
+  - term: denial risk
+    synonyms: [risk score, denial probability, predicted denial probability, likelihood of denial]
+    definition: The denial model's predicted probability (0-1) that a swipe is denied.
+    kind: column
+    maps_to: swipe_risk.denial_probability
+  - term: high-risk swipe
+    synonyms: [flagged swipe, risky swipe, likely denial, at-risk swipe]
+    definition: A swipe whose denial probability is at or above the production model's threshold.
+    kind: filter
+    maps_to: swipe_risk.predicted_denied = true
+  - term: expected denial rate
+    synonyms: [predicted denial rate, forecast denial rate, model denial rate]
+    definition: Average predicted denial probability over the swipes, the denial rate the model expects.
+    kind: metric
+    maps_to: swipe_risk.expected_denial_rate
+  - term: denial model
+    synonyms: [risk model, swipe-denial model, scoring model, model version]
+    definition: The phase-2 swipe-denial classifier that scores every swipe; scores carry its registry version.
+    kind: view
+    maps_to: swipe_risk

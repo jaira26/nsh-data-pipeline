@@ -60,7 +60,7 @@ def test_shell_draws_the_concept_layout(client):
     assert "Trust &amp; governance" in html and "Ask a question to generate a report" in html
     assert "data <b>data-v2.0</b>" in html and "denial model <b>v1</b>" in html
     labels = {b.key: b.label for b in at.button if b.key}
-    assert labels["nav-cat-views"] == "Governed views `14`" and labels["nav-cat-metrics"] == "Defined metrics `62`"
+    assert labels["nav-cat-views"] == "Governed views `15`" and labels["nav-cat-metrics"] == "Defined metrics `71`"
     assert labels["nav-dom-reserves"] == "◷ Reserves & MLR" and "nav-risk" in labels      # internal users score
     assert "act-save-go" not in labels and at.button(key="sug-0").label == "Monthly MLR report"
 
