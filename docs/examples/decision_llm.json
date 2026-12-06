@@ -114,7 +114,7 @@
       "support": 0.167
     },
     "n_questions": 60,
-    "source": "seeded sample of the golden questions"
+    "source": "seeded sample of the golden questions, proportional to their domains"
   },
   "retrain": true,
   "reasons": [
