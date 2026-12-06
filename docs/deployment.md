@@ -2,7 +2,7 @@
 
 Owner: Hiral Hitesh Rana · Deployment guidelines §2, §3.1–3.3, §6.1–6.2, §6.4 · final task assigner §5 (person 5)
 Settings: `params.yaml → deploy` · Code: `deploy/setup.sh`, `deploy/deploy.sh`, `src/nsh_pipeline/deploy/`,
-`Dockerfile.serve`, `.github/workflows/deploy.yml` · Decisions: rows 156–162 in [decisions.md](decisions.md)
+`Dockerfile.serve`, `.github/workflows/deploy.yml` · Decisions: rows 156–164 in [decisions.md](decisions.md)
 
 The Ask API (`arp-api`: `/predict`, `/health`, `/metrics`, `/ask`, …) runs on Cloud Run with the registry's
 production denial model inside the image. A promoted model or a serving-code change on `main` goes live with no
@@ -40,12 +40,13 @@ commands without running them.
 ```bash
 DRY_RUN=1 GCP_PROJECT_ID=nsh-capstone-hiral bash deploy/setup.sh   # show what would change
 GCP_PROJECT_ID=nsh-capstone-hiral bash deploy/setup.sh             # create / update
-INVOKERS="user:a@example.com" GCP_PROJECT_ID=... bash deploy/setup.sh   # optional: more people who may call it
+INVOKERS="user:a@example.com" GCP_PROJECT_ID=... bash deploy/setup.sh     # optional: more people who may call it
+FINETUNERS="user:a@example.com" GCP_PROJECT_ID=... bash deploy/setup.sh   # optional: more people who may submit Vertex AI jobs
 ```
 
 | Step | Creates | Least privilege |
 |---|---|---|
-| 1 | Enables Cloud Run, Artifact Registry, IAM, Logging, Monitoring, Budget APIs | — |
+| 1 | Enables Cloud Run, Artifact Registry, IAM, Logging, Monitoring, Budget, Vertex AI, Cloud Storage APIs | — |
 | 2 | Docker repository `nsh-docker` + cleanup policy (keep the 10 newest images, delete older) | — |
 | 3 | Runtime service account `arp-api-run` | no roles at all |
 | 4 | Roles for the CI identity `nsh-model-ci` | writer on `nsh-docker` only; `run.developer`; may act as `arp-api-run` only; log writer |
@@ -53,6 +54,7 @@ INVOKERS="user:a@example.com" GCP_PROJECT_ID=... bash deploy/setup.sh   # option
 | 6 | Custom audience `arp-api` | one CI identity token works for the candidate URL and the live URL |
 | 7 | `roles/run.invoker` for CI (+ `INVOKERS`) | nobody else can call the service |
 | 8 | Budget `nsh-capstone-hiral monthly`: 50 USD, email at 50 / 90 / 100 % and forecast 100 % | emails go to the billing admins; no address in the repo |
+| 9 | Vertex AI fine-tuning: bucket `gs://nsh-capstone-hiral-vertex` (us-central1) and job identity `nsh-finetune`; CI (+ `FINETUNERS`) may submit jobs | the job may use its bucket and write logs, nothing else; submitters may act as `nsh-finetune` only |
 
 The GCP project, Workload Identity Federation and the alert secrets come from phase 2
 ([model_registry.md](model_registry.md), "GCP setup").
@@ -123,6 +125,26 @@ gcloud run services proxy arp-api --region us-east1 --port 8090   # then http://
 ```
 
 Your Google account needs `roles/run.invoker` on the service (`INVOKERS=...` in `setup.sh`).
+
+## GPU quota
+
+| When | Asked for | Result |
+|---|---|---|
+| 2026-12-06 | 1 NVIDIA L4 for Vertex AI custom training, `us-central1` | denied |
+| 2026-12-06 | 1 NVIDIA L4 for Cloud Run (no zonal redundancy), `us-central1` | denied |
+
+The project-wide limit `GPUS_ALL_REGIONS` is 0, which Google sets for new billing accounts without payment
+history; it also blocks a Compute Engine GPU VM. Check it with:
+
+```bash
+gcloud compute project-info describe --project nsh-capstone-hiral \
+  --format='table(quotas.metric,quotas.limit)' --flatten=quotas | grep GPUS_ALL_REGIONS
+```
+
+Until a GPU is approved nothing that needs one is deployed (decision 164). The fallback for the SQL model is the
+1.5B model (`finetune.quick_model`) as GGUF on a CPU Cloud Run instance. Next request: `GPUS_ALL_REGIONS` = 1
+first, then the two L4 quotas (console → IAM & Admin → Quotas & System Limits, or `gcloud beta quotas preferences
+create ... --billing-project=nsh-capstone-hiral`).
 
 ## Evidence
 
