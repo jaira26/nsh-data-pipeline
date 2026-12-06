@@ -331,6 +331,7 @@ Cloud Run's built-in metrics.
 |---|---|---|
 | 2026-12-06 | 1 NVIDIA L4 for Vertex AI custom training, `us-central1` | denied |
 | 2026-12-06 | 1 NVIDIA L4 for Cloud Run (no zonal redundancy), `us-central1` | denied |
+| (default) | Vertex AI training, **Spot (preemptible) NVIDIA T4** | **1** per region (`us-central1`, `us-east1`, `us-west1`): available, nothing to request |
 
 The project-wide limit `GPUS_ALL_REGIONS` is 0, which Google sets for new billing accounts without payment
 history; it also blocks a Compute Engine GPU VM. Check it with:
@@ -340,10 +341,20 @@ gcloud compute project-info describe --project nsh-capstone-hiral \
   --format='table(quotas.metric,quotas.limit)' --flatten=quotas | grep GPUS_ALL_REGIONS
 ```
 
-Until a GPU is approved nothing that needs one is deployed (decision 164). The SQL model therefore runs as the
-1.5B GGUF on CPU (`arp-llm`, decision 187), fine-tuned outside the project. Next request: `GPUS_ALL_REGIONS` = 1
-first, then the two L4 quotas (console → IAM & Admin → Quotas & System Limits, or `gcloud beta quotas preferences
-create ... --billing-project=nsh-capstone-hiral`).
+**Vertex AI training has its own GPU quotas, separate from Compute Engine's** (decision 190): `GPUS_ALL_REGIONS` = 0
+does not apply to it, and the default Spot T4 quota is 1. Verified on 2026-12-06 with a test job in this project
+(`nsh-gpu-check-spot-t4`: n1-standard-8 + 1 Spot T4 as `nsh-finetune`, about 11 minutes including the first-time
+set-up; it printed `CUDA available: True | GPU: Tesla T4`). So fine-tuning runs here as a Vertex AI Spot T4 job;
+serving stays on CPU (`arp-llm`, decision 187), where a GPU would still need the denied Cloud Run L4 quota.
+
+```bash
+gcloud beta quotas info list --service=aiplatform.googleapis.com --project=nsh-capstone-hiral --format=json \
+  | grep -A3 CustomModelTrainingPreemptibleT4      # Vertex AI Spot T4 training quota per region
+```
+
+Who may submit a job: CI and the people added as `FINETUNERS` (`deploy/setup.sh` step 9: Vertex AI User, may act as
+`nsh-finetune`, objects in the Vertex bucket; logs viewer to follow the job). The job identity `nsh-finetune` may use
+only its bucket and write logs.
 
 ## Evidence
 
@@ -357,6 +368,9 @@ create ... --billing-project=nsh-capstone-hiral`).
 | `/ask` smoke test + re-scored `swipe_risk` | [run 47617205937](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47617205937) (PR #60): stage confirmed the warehouse was scored by `v20261204-182504-fa01231`; `/health`, `/predict` and `/ask` passed on the candidate and the live URL |
 | Saved report, schedule and feedback in Firestore | through the live API: `/ask` (10 rows) → `POST /reports` → `/reports/{id}/schedule` (weekly) → `POST /feedback`; both documents read back from Firestore |
 | Scheduled reports job | `gcloud run jobs execute arp-reports --wait`: execution `arp-reports-gkntw` succeeded (read Firestore, nothing due) |
+| **API switched to the LLM** | [run 47701639316](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47701639316) (LLM deploy, `switch_api`): `arp-llm` base 1.5B on CPU → candidate API `/ask` answered by engine `nl2sql` (model `nsh-sql`, 44 s on a cold CPU, 10 rows) → API 100 % on `arp-api-llm-base-7fde643-210944`, live smoke passed, `switched`; email "New LLM deployed … (API: switched)". A repeated question is answered from the cache in under 1 ms |
+| **Drift alert** | [run 47701989415](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47701989415) (monitor and retrain, 2025-06, `data_shift`): quality events `drift` failed for the LLM (2 of 5 columns) and the denial model (amount_usd PSI 0.31) → alert "NSH: drift detected"; accuracy within limits for both (no accuracy alert); denial retrain deferred (cooldown), LLM retrain guards allowed → deferred + emails |
+| **Vertex AI Spot T4** | custom job `nsh-gpu-check-spot-t4` in `nsh-capstone-hiral` (2026-12-06): n1-standard-8 + 1 Spot T4 as `nsh-finetune`, succeeded in about 11 minutes, `CUDA available: True \| GPU: Tesla T4` (decision 190) |
 | First LLM deploy from a branch | [run 47691049479](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47691049479) (PR #64, label `llm-deploy-test`): base `qwen2.5-coder:1.5b` on `arp-llm` (CPU), candidate → smoke (4.6 s) → 100 % → smoke, `deployed`. Its API check passed on the *golden* engine because the live API image predates `API_ENGINE`; the smoke test now requires engine `nl2sql` |
 | Automatic rollback by GitHub (final phase) | [run 47680931085](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47680931085): `DEMO_FAIL=live`, the run is red on purpose; traffic returned to the previous revision, ALERT and RESOLVED emails for "deployment failed or rolled back" |
 | Nightly eval (LLM CI) | [run 47682870460](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47682870460): lint, tests, eval gate (validation + adversarial) green |
