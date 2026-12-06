@@ -2,7 +2,7 @@
 
 Owner: Hiral Hitesh Rana · Deployment guidelines §2, §3.1–3.3, §6.1–6.2, §6.4 · final task assigner §5 (person 5)
 Settings: `params.yaml → deploy` · Code: `deploy/setup.sh`, `deploy/deploy.sh`, `src/nsh_pipeline/deploy/`,
-`Dockerfile.serve`, `.github/workflows/deploy.yml` · Decisions: rows 156–169 in [decisions.md](decisions.md)
+`Dockerfile.serve`, `.github/workflows/deploy.yml` · Decisions: rows 156–171 in [decisions.md](decisions.md)
 
 The Ask API (`arp-api`: `/predict`, `/health`, `/metrics`, `/ask`, …) runs on Cloud Run with the registry's
 production denial model inside the image. A promoted model or a serving-code change on `main` goes live with no
@@ -68,11 +68,11 @@ The same script runs on a laptop (your gcloud login) and in GitHub Actions (keyl
 
 | Step | What | On failure |
 |---|---|---|
-| 1 stage | `nsh_pipeline.deploy.stage`: read the registry's production pointer, fetch that model bundle and the warehouse into `build/serve/`, write `stage.json` | stop |
+| 1 stage | `nsh_pipeline.deploy.stage`: read the registry's production pointer, fetch that model bundle and the warehouse into `build/serve/`, write `stage.json`. The warehouse's `swipe_risk` must have been scored by that same model | stop (re-score first) |
 | 2 skip | Read the serving revision's labels; if it already serves this model + commit, record `skipped` and stop (`FORCE=1` deploys anyway) | — |
 | 3 build | `Dockerfile.serve` for linux/amd64, push to `nsh-docker` | stop, nothing changed |
 | 4 candidate | New revision with **no traffic**, reachable only at its `candidate` tag URL | record `failed`, alert |
-| 5 smoke | `nsh_pipeline.deploy.smoke` on the candidate: `/health` reports the expected model version, `/predict` answers a sample swipe within 3 s (5 retries) | record `failed`, alert; traffic never moved |
+| 5 smoke | `nsh_pipeline.deploy.smoke` on the candidate: `/health` reports the expected model version, `/predict` answers a sample swipe within 3 s (5 retries), `/ask` answers a golden question (`deploy.smoke_test.ask_question`) with rows | record `failed`, alert; traffic never moved |
 | 6 promote | 100 % of traffic to the new revision, smoke test the live URL | traffic back to the previous revision, record `rolled_back`, alert |
 | 7 record | `reports/deploy/deployment.json` (latest) + `history.jsonl` (all), one JSON line to Cloud Logging (log `arp-deployments`, severity ERROR for failed / rolled back), the GitHub run summary | — |
 
@@ -100,6 +100,20 @@ Jobs: `check` (actionlint, shellcheck, `pytest tests/deploy`) → `gate` (should
 (keyless login + identity token with audience `arp-api`, alert secrets from Secret Manager, warehouse built from the
 released dataset, `deploy/deploy.sh`, record uploaded as an artifact). One deploy at a time; a running deploy is
 never cancelled. No GitHub secrets: the workflow holds identifiers only.
+
+## Re-scoring `swipe_risk` before a denial-model redeploy
+
+`/predict` scores with the model inside the image, and `/ask` answers risk questions from the warehouse's
+`swipe_risk` table. Both must come from the same model, so a new denial model is deployed only together with fresh
+scores:
+
+1. The deploy workflow re-scores every swipe with the registry's production model
+   (`python -m nsh_pipeline.scoring.run`, `REGISTRY_BACKEND=gcp`), then builds the warehouse.
+2. `nsh_pipeline.deploy.stage` reads which model scored the warehouse (`meta.build_info → scoring.model_version`) and
+   stops the deploy if it is not the production model (`deploy.require_current_scores: true`). `stage.json` and the
+   deployment record carry `swipe_risk_model_version`.
+
+Locally: `dvc repro build_warehouse` (scoring runs first), then `bash deploy/deploy.sh`.
 
 ## Rollback
 

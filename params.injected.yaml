@@ -240,9 +240,11 @@ deploy:
   smoke_test:
     retries: 5                     # cold start can take a few seconds
     max_latency_ms: 3000
+    ask_question: "What was the medical loss ratio by state for the first half of 2025?"   # /ask must answer ok with rows
   keep_images: 10                  # older serving images are deleted (cost control)
   budget_usd: 50                   # monthly budget alert for the project: email at 50 / 90 / 100 % and forecast 100 %
   record_file: reports/deploy/deployment.json
+  require_current_scores: true     # stage refuses a warehouse whose swipe_risk another model scored (re-score first)
   firestore_location: us-east1     # saved reports + feedback on Cloud Run (setup.sh step 10)
   reports_job:                     # Cloud Run job that re-runs and emails due reports (setup.sh step 11)
     name: arp-reports
