@@ -248,6 +248,11 @@ create ... --billing-project=nsh-capstone-hiral`).
 | Automatic rollback | `FORCE=1 DEMO_FAIL=live` run: the new revision got traffic, failed the live smoke test, traffic returned to the previous revision, recorded `rolled_back` (ERROR) |
 | Skip when already live | `status: skipped`, "already serving …" |
 | Records | `reports/deploy/deployment.json` (run artifact `deployment-<run id>`), Cloud Logging log `arp-deployments` |
+| Firestore backend + reports job moved to the new image | [run 47616327919](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47616327919) (PR #58, label `deploy-test`): `API_STORE_BACKEND=firestore` on the revision, job `arp-reports` on the same image |
+| `/ask` smoke test + re-scored `swipe_risk` | [run 47617205937](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47617205937) (PR #60): stage confirmed the warehouse was scored by `v20261204-182504-fa01231`; `/health`, `/predict` and `/ask` passed on the candidate and the live URL |
+| Saved report, schedule and feedback in Firestore | through the live API: `/ask` (10 rows) → `POST /reports` → `/reports/{id}/schedule` (weekly) → `POST /feedback`; both documents read back from Firestore |
+| Scheduled reports job | `gcloud run jobs execute arp-reports --wait`: execution `arp-reports-gkntw` succeeded (read Firestore, nothing due) |
+| Monitor and retrain (read-only) | [run 47617570894](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47617570894): period 2025-06, LLM retrain false, denial retrain true, retraining planned (dry run) |
 
 
 ## Next (final phase)

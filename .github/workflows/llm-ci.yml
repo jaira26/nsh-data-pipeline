@@ -71,12 +71,28 @@ jobs:
           python -m nsh_pipeline.semantic.warehouse --processed-dir data/processed --params params.yaml
           python -m nsh_pipeline.semantic.golden --params params.yaml
 
-      - name: Eval gate (validation + adversarial)
+      # In CI the validation gate also compares with main (at most 5 points lower, evals.gate): score the same
+      # questions on the same warehouse with the base commit's code (main for a pull request; the commit itself on
+      # main and at night). The base run's own gate result does not matter here, only its eval.json.
+      - name: Baseline eval (base commit's code, same warehouse and questions)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
+          cd "$RUNNER_TEMP/base"
+          PYTHONPATH="$RUNNER_TEMP/base/src" python -m nsh_pipeline.evals.run --split validation \
+            --warehouse "$GITHUB_WORKSPACE/data/warehouse/arp.duckdb" \
+            --questions "$GITHUB_WORKSPACE/evals/questions.jsonl" --out-dir "$RUNNER_TEMP/baseline" || true
+          test -f "$RUNNER_TEMP/baseline/validation/eval.json"
+
+      - name: Eval gate (validation against the baseline + adversarial)
         run: |
           status=0
-          for split in validation adversarial; do
-            python -m nsh_pipeline.evals.run --split "$split" || status=1     # -> reports/evals/<split>/eval.json
-          done
+          python -m nsh_pipeline.evals.run --split validation \
+            --baseline "$RUNNER_TEMP/baseline/validation/eval.json" || status=1   # -> reports/evals/validation/
+          python -m nsh_pipeline.evals.run --split adversarial || status=1         # -> reports/evals/adversarial/
           exit "$status"
 
       - name: Eval summary
