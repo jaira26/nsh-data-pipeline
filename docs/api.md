@@ -101,6 +101,7 @@ the app's pipeline card and "Trust & governance" panel draw it:
 | `notes`, `suppressed_rows` | the guard's warnings and the small-cell rows it hid |
 | `steps` | the seven pipeline steps, each `done`, `stopped` (needs the user: clarify), `failed` or `skipped`, with the engine's latencies |
 | `confidence`, `confidence_reasons` | `high` or `medium` by a fixed rule on the checks (decision 147); null unless `ok` |
+| `plain_reasons` | the guard's result in plain words (one fixed sentence per rule, `guard.explain`; see guardrails.md). The app shows them instead of `reasons` on a refusal; empty when the engine's check sends none (`nl2sql.safety`, the fake engine). Additive: `reasons` and `checks` are unchanged |
 
 Other statuses (same fields; no rows, chart `none`, no summary):
 

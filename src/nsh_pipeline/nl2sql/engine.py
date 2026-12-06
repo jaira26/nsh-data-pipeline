@@ -279,9 +279,10 @@ class NL2SQLEngine:
         return "final"
 
     def _from_guarded(self, guarded, common, start, latency, tokens, attempts, intent, sql, steps=None) -> Answer:
+        from nsh_pipeline.guard.explain import plain_reasons  # Raj's guard is installed: it produced `guarded`
         info = {"verdict": "pass" if guarded.verdict.ok else "block", "reasons": guarded.reasons,
                 "notes": guarded.notes, "rule_ids": guarded.rule_ids, "suppressed_rows": guarded.suppressed_rows,
-                "source": "nsh_pipeline.guard"}
+                "source": "nsh_pipeline.guard", "plain_reasons": plain_reasons(guarded)}
         fields = {"sql_generated": sql, "sql_executed": guarded.sql_executed}
         if guarded.status == "ok":
             fields.update(columns=guarded.columns, rows=guarded.rows, row_count=guarded.row_count,

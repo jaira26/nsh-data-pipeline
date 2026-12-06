@@ -163,7 +163,7 @@ def build_response(answer, question: str, start: float, settings: dict, context:
         measures=sql_measures(source_sql, fields["columns"], context.metrics) if status == "ok" else [],
         checks=checks, notes=list(guard.get("notes") or []), suppressed_rows=suppressed,
         attempts=int(fields["attempts"] or 0), steps=pipeline_steps(fields, checks), confidence=level,
-        confidence_reasons=reasons)
+        confidence_reasons=reasons, plain_reasons=[str(r) for r in guard.get("plain_reasons") or []])
 
 
 def run_saved_sql(engine, report: dict, user) -> object:

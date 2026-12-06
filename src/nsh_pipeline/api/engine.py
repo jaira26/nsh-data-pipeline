@@ -75,10 +75,12 @@ def answer_fields(answer) -> dict:
 
 
 def guard_info(guarded) -> dict:
-    """Raj's GuardedResult -> the `guard` dict of Kalpan's Answer (same keys, so the API reads both alike)."""
+    """Raj's GuardedResult -> the `guard` dict of Kalpan's Answer (same keys, so the API reads both alike).
+    ``plain_reasons``: the same result in plain words for the app (guard.explain)."""
+    from nsh_pipeline.guard.explain import plain_reasons
     return {"verdict": "pass" if guarded.verdict.ok else "block", "reasons": guarded.reasons,
             "notes": guarded.notes, "rule_ids": guarded.rule_ids, "suppressed_rows": guarded.suppressed_rows,
-            "source": "nsh_pipeline.guard"}
+            "source": "nsh_pipeline.guard", "plain_reasons": plain_reasons(guarded)}
 
 
 def normalize_question(text: str) -> str:

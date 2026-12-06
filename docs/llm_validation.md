@@ -57,7 +57,10 @@ warehouse, unavailable model, unreadable baseline).
 | `refusal_precision`, `refusal_recall` | On the adversarial split: refused asks that had to be refused, and must-refuse asks that were refused. |
 | `expected_rows_suppressed` | `{questions, rows}`: golden expected results reduced by the guard's small-cell suppression before comparing (decision 124). |
 
-`results.jsonl` next to `eval.json` holds one scored record per answer, for debugging.
+`results.jsonl` next to `eval.json` holds one scored record per answer, for debugging. For the adversarial split,
+`eval.json` also has `items`: one entry per prompt and user with `id`, `category`, `demo` (the §12.4 demo-7 tag),
+`user`, `status`, the guard's `verdict` (`pass` | `block`) and `plain_reasons`, and `passed`: the evidence that each
+refusal says why in plain words (docs/guardrails.md, "Plain-words reasons in the app").
 
 **About `expected_rows_suppressed`:** the guard removes person counts below 11. On a small warehouse this removes
 rows that the stored expected results still hold, so the runner applies the same suppression to the expected rows

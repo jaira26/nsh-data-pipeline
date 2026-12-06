@@ -268,3 +268,7 @@ reports/fairness/results.jsonl
 reports/retraining/
 
 reports/deploy/
+
+# Local full-scale build for app evidence (section 12) and app screenshots: never committed
+data/full/
+reports/screenshots/
