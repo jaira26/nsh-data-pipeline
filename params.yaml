@@ -406,6 +406,31 @@ evals:
     primary_metric: execution_accuracy
     out_dir: reports/llm_validation
 
+# LLM fairness (final phase, Het): answer accuracy by domain, client segment, role and phrasing, a gap gate, and
+# requests for extra fine-tuning pairs for weak slices. See docs/llm_fairness.md; decisions 175-186.
+llm_fairness:
+  splits: [test]                       # held out from fine-tuning and from the few-shot examples
+  model: null                          # null = evals.model (fake offline; nl2sql = Kalpan's engine on llm.model)
+  role_users: [broker.north@example.com, client.one@example.com]   # re-asked as these too (api.users); the
+                                       # internal answers are evals.golden_user's
+  segment_columns:                     # client segment = the golden SQL references the column (any clause)
+    state: state
+    group_size: group_size_bucket      # decision 10 buckets
+    vip: is_vip
+  phrasing:
+    max_short_words: 9                 # short <= 9 words < long (median of the golden questions)
+  # Gate: a slice is flagged when its execution accuracy is more than max_gap_pts below the rest's, it and the
+  # rest each have >= min_slice_size answers, and a one-sided Fisher exact test gives p < alpha / number of judged
+  # slices (Bonferroni). Above the limit but not significant = "watch" (a suggested request, gate unaffected).
+  max_gap_pts: 15
+  min_slice_size: 5
+  alpha: 0.05
+  mitigation:                          # weak slice -> request for extra fine-tuning pairs, not reweighting
+    pairs_per_wrong_answer: 20
+    max_examples: 5                    # example question ids per request
+  fail_on_gate: true                   # exit 1 when a slice is flagged (after writing the report)
+  out_dir: reports/fairness            # fairness.json, fairness.md, results.jsonl (debug, not committed)
+
 # Monitoring thresholds (final phase, Raj). See docs/monitoring.md.
 monitoring:
   out_dir: reports/monitoring          # LLM decision: reports/monitoring/<period>/decision.json
