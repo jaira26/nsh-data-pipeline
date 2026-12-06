@@ -13,6 +13,7 @@ dependencies = [
     "fastapi==0.162.7", "uvicorn==0.54.0", "prometheus-client==0.26.0",  # Ask API: /ask, /predict, /metrics (final phase)
     "streamlit==1.68.0", "openpyxl==3.1.5", "requests==2.34.2",  # reporting app + Excel export (final phase)
     "sqlglot==30.38.0",  # SQL validator: parse + tenant-filter rewrite, DuckDB dialect (final phase, guard)
+    "google-auth==2.62.0",  # Firestore REST calls for saved reports + feedback on Cloud Run (final phase, Hiral)
     "evidently==0.7.23",  # data-drift reports for monitoring (final phase); pandas-3 shim in monitoring/evidently_report.py
 ]
 

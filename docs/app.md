@@ -74,11 +74,11 @@ A footnote names the data version and date, the engine and the served denial mod
 |---|---|
 | App service (`arp-ui`) | `streamlit run src/nsh_pipeline/ui/app.py --server.port $PORT`, `ARP_API_URL` = the API service. The app forwards IAP's `X-Goog-Authenticated-User-Email` header to the API |
 | API service (`arp-api`) | Running on Cloud Run ([deployment.md](deployment.md)). The production denial model is baked into the image (`REGISTRY_BACKEND=local`), so `/predict` needs no registry access. `api.trust_iap_header: true` once Identity-Aware Proxy is in front of the service (until then it stays false) |
-| Saved reports | `api.reports_file` locally; Firestore on Cloud Run (same five methods as `ReportStore`) |
-| Schedules | Cloud Scheduler → a Cloud Run job running `python -m nsh_pipeline.api.reports run-due` (hourly), with the SMTP secrets from Secret Manager |
+| Saved reports | `api.reports_file` locally; Firestore on Cloud Run (`api/firestore.py`, same methods as `ReportStore`; [deployment.md](deployment.md)) |
+| Schedules | Cloud Scheduler `arp-reports` → Cloud Run job `arp-reports` running `python -m nsh_pipeline.api.reports run-due` every hour at :05 UTC, SMTP password from Secret Manager (live) |
 
 ## Still to do (needs teammates)
 
 - **Free-form questions and the clarify turn:** need Kalpan's engine (`api.engine: nl2sql`).
-- **On Cloud Run:** Firestore storage, Cloud Scheduler and IAP sign-in (Hiral).
+- **On Cloud Run:** IAP sign-in (Hiral). Firestore storage and Cloud Scheduler are live.
 - **Usability check** with 5 people once the app is deployed.

@@ -13,6 +13,7 @@
 #   6 promote    100% of traffic to the new revision, smoke test the live URL
 #                  fail -> traffic back to the previous revision: record "rolled_back", alert, exit 1
 #   7 record     reports/deploy/deployment.json + Cloud Logging (log arp-deployments)   (nsh_pipeline.deploy.record)
+#                + the scheduled reports job arp-reports moves to the same image          (deploy/reports_job.sh)
 #
 # Options (env): FORCE=1 redeploy the same image · DEMO_FAIL=candidate|live make that smoke test fail on purpose
 # (to show the safe failure / automatic rollback) · ID_TOKEN token for the smoke tests (default: your gcloud login).
@@ -97,6 +98,7 @@ if ! gcloud run deploy "$SERVICE" --image "$IMAGE" --region "$REGION" --project 
     --service-account "$RUN_SA" --no-traffic --tag candidate --revision-suffix "$SUFFIX" \
     --cpu "$CPU" --memory "$MEMORY" --min-instances "$MIN_INSTANCES" --max-instances "$MAX_INSTANCES" \
     --concurrency "$CONCURRENCY" --timeout "$TIMEOUT_SECONDS" \
+    --update-env-vars "API_STORE_BACKEND=firestore,GCP_PROJECT_ID=${PROJECT}" \
     --labels "model-version=${VERSION},git-sha=${TAG##*-}" --quiet; then
   record failed --reason "revision $NEW_REVISION did not start (see Cloud Run logs)"
   exit 1
@@ -131,7 +133,10 @@ if ! "$PY" -m nsh_pipeline.deploy.smoke --params "$PARAMS" --url "$LIVE_URL" --e
 fi
 echo "  passed"
 
-step "7/7 Record"
+step "7/7 Record (and move the scheduled reports job to the same image)"
+if ! PARAMS="$PARAMS" PYTHON="$PY" GCP_PROJECT_ID="$PROJECT" bash "$(dirname "$0")/reports_job.sh" "$IMAGE"; then
+  echo "::warning::the API is live, but the reports job $IMAGE update failed; rerun deploy/reports_job.sh $IMAGE"
+fi
 record deployed --smoke "$REPORT_DIR/smoke_live.json"
 echo
 echo "Live: $LIVE_URL serves $VERSION ($NEW_REVISION)"

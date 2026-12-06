@@ -243,6 +243,16 @@ deploy:
   keep_images: 10                  # older serving images are deleted (cost control)
   budget_usd: 50                   # monthly budget alert for the project: email at 50 / 90 / 100 % and forecast 100 %
   record_file: reports/deploy/deployment.json
+  firestore_location: us-east1     # saved reports + feedback on Cloud Run (setup.sh step 10)
+  reports_job:                     # Cloud Run job that re-runs and emails due reports (setup.sh step 11)
+    name: arp-reports
+    service_account: arp-reports-run   # Firestore + the SMTP password secret only
+    scheduler_service_account: arp-scheduler   # may only start this job
+    schedule: "5 * * * *"          # every hour at :05 UTC; run-due sends only what is due (hour_utc)
+    smtp_secret: smtp-password     # Secret Manager (phase 2); SMTP_HOST etc. come from the deploy workflow
+    cpu: 1
+    memory: 2Gi                    # same engine + warehouse as the API
+    timeout_seconds: 900
 
 # Final phase (Jairaghavendra): ARP warehouse, golden questions and fine-tuning data. See docs/semantic_layer.md.
 warehouse:
@@ -289,6 +299,8 @@ api:
   denial_reports_dir: reports/model   # threshold for denial_model_dir: bias.json, else validation.json
   feedback_file: data/api/feedback.jsonl
   reports_file: data/api/reports.json   # saved reports + schedules (local; Firestore on Cloud Run)
+  store_backend: local             # local files; Cloud Run uses firestore (API_STORE_BACKEND, set by deploy/deploy.sh)
+  firestore_database: "(default)"  # created by deploy/setup.sh step 10 (Hiral)
   report_templates:                # the report types users start from (golden questions; MLR first)
     - name: Monthly MLR report
       domain: reserves
