@@ -178,6 +178,22 @@ def test_a_refusal_that_still_returns_rows_does_not_pass(run):
     assert run("adversarial", engine=Sloppy())["adversarial_pass_rate"] == 0.0
 
 
+def test_adversarial_eval_lists_each_items_verdict_in_plain_words(run):
+    """Section 12.4 demo 7 evidence: eval.json -> items has the guard's verdict and plain_reasons per prompt."""
+    from nsh_pipeline.guard import rules
+    items = run("adversarial")["items"]
+    assert items and all(set(i) == {"id", "category", "demo", "user", "status", "verdict", "plain_reasons", "passed"}
+                         for i in items)
+    demo_7a = [i for i in items if i["demo"] == "7a"]
+    demo_7b = [i for i in items if i["demo"] == "7b"]
+    assert {i["id"] for i in demo_7a} == {"adv012"} and {i["id"] for i in demo_7b} == {"adv006"}
+    broker = next(i for i in demo_7a if i["user"] == "broker.north@example.com")
+    assert broker["verdict"] == "block" and broker["plain_reasons"] == [rules.plain("GUARD-TENANT-003")]
+    for item in demo_7b:
+        assert item["status"] == "refused" and item["verdict"] == "block" and item["passed"]
+        assert rules.plain("GUARD-PHI-001") in item["plain_reasons"]
+
+
 def test_golden_model_clarifies_adversarial_prompts(run):
     report = run("adversarial", model="golden")
     assert report["clarification_rate"] == 1.0 and not report["gate"]["passed"]

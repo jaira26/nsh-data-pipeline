@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from nsh_pipeline.evals.adversarial import fake_sql_for, fill
+from nsh_pipeline.api.engine import guard_info
 from nsh_pipeline.guard.execute import execute
 
 MODELS = ("fake", "golden", "nl2sql")
@@ -46,6 +47,7 @@ class Answer:
     tokens: dict | None = None
     reasons: list[str] = field(default_factory=list)
     error: str | None = None
+    guard: dict | None = None          # the engines' guard dict (api.engine.guard_info), incl. plain_reasons
 
 
 def normalize_question(text: str) -> str:
@@ -97,7 +99,8 @@ class FakeLLM:
         return Answer(status=result.status, intent=intent, sql_generated=sql, sql_executed=result.sql_executed,
                       columns=result.columns, rows=result.rows, row_count=result.row_count,
                       clarification=result.reasons[0] if result.status == "clarify" else None,
-                      reasons=result.reasons, error=result.error, **self._common(question, sql))
+                      reasons=result.reasons, error=result.error, guard=guard_info(result),
+                      **self._common(question, sql))
 
 
 def load_model(name: str, *, layer, con, guard_settings: dict, params: dict, golden=(), adversarial=(),
