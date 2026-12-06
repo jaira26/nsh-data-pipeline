@@ -905,7 +905,7 @@ curl -H "Authorization: Bearer $(gcloud auth print-identity-token)" \
 
 Runs: [Deploy workflow](https://github.com/jaira26/nsh-data-pipeline/actions/workflows/deploy.yml); first full deploy from a branch: [run 47600617788](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47600617788).
 
-Tests: `pytest tests/deploy`. Decisions: rows 156–173 in [docs/decisions.md](docs/decisions.md).
+Tests: `pytest tests/deploy`. Decisions: rows 156–174 in [docs/decisions.md](docs/decisions.md).
 
 ---
 

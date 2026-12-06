@@ -2,7 +2,7 @@
 
 Owner: Hiral Hitesh Rana · Deployment guidelines §2, §3.1–3.3, §6.1–6.2, §6.4 · final task assigner §5 (person 5)
 Settings: `params.yaml → deploy` · Code: `deploy/setup.sh`, `deploy/deploy.sh`, `src/nsh_pipeline/deploy/`,
-`Dockerfile.serve`, `.github/workflows/deploy.yml` · Decisions: rows 156–173 in [decisions.md](decisions.md)
+`Dockerfile.serve`, `.github/workflows/deploy.yml` · Decisions: rows 156–174 in [decisions.md](decisions.md)
 
 The Ask API (`arp-api`: `/predict`, `/health`, `/metrics`, `/ask`, …) runs on Cloud Run with the registry's
 production denial model inside the image. A promoted model or a serving-code change on `main` goes live with no
@@ -252,6 +252,9 @@ create ... --billing-project=nsh-capstone-hiral`).
 
 ## Next (final phase)
 
-Identity-Aware Proxy in front of the service (then `api.trust_iap_header: true`), a smoke test of `/ask`, the web
-app build in the image, the GPU model service `arp-llm` (once a GPU is approved, decision 164), and re-scoring
-`swipe_risk` before a denial-model redeploy.
+- **Identity-Aware Proxy** in front of the app once the app is chosen (decision 174): External OAuth consent screen
+  and OAuth client in the console, IAP on the app service, then `api.trust_iap_header: true` and smoke tests that
+  call through IAP.
+- **The GPU model service `arp-llm`** once a GPU is approved (decision 164); until then `docker-compose.llm.yaml`
+  runs the same pair on one machine.
+- **The web app build in the image**, once Het and Jairaj choose Streamlit or React.
