@@ -33,11 +33,11 @@ step() { echo; echo "== $*"; }
 
 echo "project=$PROJECT region=$REGION service=$SERVICE repo=$DOCKER_REPOSITORY dry_run=$DRY_RUN"
 
-step "1/6 Enable APIs"
+step "1/7 Enable APIs"
 run gcloud services enable run.googleapis.com artifactregistry.googleapis.com iam.googleapis.com \
     logging.googleapis.com monitoring.googleapis.com --project "$PROJECT"
 
-step "2/6 Docker repository $DOCKER_REPOSITORY (serving images) + cleanup policy"
+step "2/7 Docker repository $DOCKER_REPOSITORY (serving images) + cleanup policy"
 if exists gcloud artifacts repositories describe "$DOCKER_REPOSITORY" --location "$REGION" --project "$PROJECT"; then
   echo "  exists"
 else
@@ -55,7 +55,7 @@ JSON
 run gcloud artifacts repositories set-cleanup-policies "$DOCKER_REPOSITORY" --location "$REGION" \
     --project "$PROJECT" --policy "$POLICY_FILE" --no-dry-run
 
-step "3/6 Runtime service account $RUN_SA (no roles: the model is inside the image)"
+step "3/7 Runtime service account $RUN_SA (no roles: the model is inside the image)"
 if exists gcloud iam service-accounts describe "$RUN_SA" --project "$PROJECT"; then
   echo "  exists"
 else
@@ -63,15 +63,17 @@ else
       --display-name "Cloud Run runtime: $SERVICE"
 fi
 
-step "4/6 Extra roles for the CI identity $CI_SA (least privilege)"
+step "4/7 Extra roles for the CI identity $CI_SA (least privilege)"
 run gcloud artifacts repositories add-iam-policy-binding "$DOCKER_REPOSITORY" --location "$REGION" \
     --project "$PROJECT" --member "serviceAccount:$CI_SA" --role roles/artifactregistry.writer --quiet
 run gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$CI_SA" \
     --role roles/run.developer --condition None --quiet
 run gcloud iam service-accounts add-iam-policy-binding "$RUN_SA" --project "$PROJECT" \
     --member "serviceAccount:$CI_SA" --role roles/iam.serviceAccountUser --quiet
+run gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$CI_SA" \
+    --role roles/logging.logWriter --condition None --quiet     # deploy records -> Cloud Logging
 
-step "5/6 Cloud Run service $SERVICE (placeholder image until the first deploy)"
+step "5/7 Cloud Run service $SERVICE (placeholder image until the first deploy)"
 if exists gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT"; then
   echo "  exists (each deploy applies the settings from params.yaml)"
 else
@@ -81,7 +83,17 @@ else
       --concurrency "$CONCURRENCY" --timeout "$TIMEOUT_SECONDS" --quiet
 fi
 
-step "6/6 Who may call the service (roles/run.invoker)"
+step "6/7 Custom audience \"$SERVICE\" (one CI identity token works for the candidate tag URL and the live URL)"
+AUDIENCES="$(gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT" \
+    --format 'value(metadata.annotations["run.googleapis.com/custom-audiences"])' 2>/dev/null || true)"
+if [[ "$AUDIENCES" == *"\"$SERVICE\""* ]]; then
+  echo "  exists"
+else
+  run gcloud run services update "$SERVICE" --region "$REGION" --project "$PROJECT" \
+      --add-custom-audiences "$SERVICE" --quiet
+fi
+
+step "7/7 Who may call the service (roles/run.invoker)"
 run gcloud run services add-iam-policy-binding "$SERVICE" --region "$REGION" --project "$PROJECT" \
     --member "serviceAccount:$CI_SA" --role roles/run.invoker --quiet
 if [[ -n "$INVOKERS" ]]; then
