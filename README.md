@@ -32,6 +32,8 @@ it, cleans it into reporting tables, checks it for anomalies and bias, and versi
 19. [Validation & sensitivity analysis (phase 2)](#19-validation--sensitivity-analysis-phase-2)
 20. [Model bias & fairness-aware selection (phase 2)](#20-model-bias--fairness-aware-selection-phase-2)
 21. [Training data (phase 2)](#21-training-data-phase-2)
+22. [Model registry, rollback, CI/CD & alerts (phase 2)](#22-model-registry-rollback-cicd--alerts-phase-2)
+23. [Cloud deployment & continuous deployment (phase 3)](#23-cloud-deployment--continuous-deployment-phase-3)
 
 ---
 
@@ -845,6 +847,59 @@ data/training/dataset_card.json   # label rule, features, split dates, rows and 
 Tests: `pytest tests/modeling/test_dataset_contract.py tests/modeling/test_training_sample.py
 tests/modeling/test_features.py tests/modeling/test_split.py tests/modeling/test_build.py
 tests/generate/test_denial_model.py`. Decisions: rows 21–26 in [docs/decisions.md](docs/decisions.md).
+
+## 22. Model registry, rollback, CI/CD & alerts (phase 2)
+
+Owner: Hiral. Full details: [docs/model_registry.md](docs/model_registry.md).
+
+The last stage of the model pipeline (`dvc repro register`) decides whether the selected model may replace
+production. It is **promoted only when all four checks pass**: the validation gate, the bias gate, the selected
+model's test metrics against the minimums, and **beating production's PR-AUC with production re-scored on the same
+test split**. Otherwise production is kept (an automatic rollback) and the reason is recorded.
+
+| Piece | How |
+|---|---|
+| Registry | GCP Artifact Registry, generic repository `nsh-models`: package `nsh-denial-model` (one version per promoted model: model + manifest + validation and bias reports) and `nsh-denial-model-production` (the production pointer; newest version wins). `local` backend for local runs, tests and pull requests |
+| Versions | `v<UTC time>-<commit>`, e.g. `v20261204-182504-fa01231`: they sort by time and point to the code |
+| Manual rollback | `python -m nsh_pipeline.registry.rollback --previous --reason "..."` or `--to <version>` |
+| CI/CD | `.github/workflows/train.yml` runs the whole pipeline in the `Dockerfile.train` image: pull requests against a local registry, `main` against GCP |
+| Keyless login | Workload Identity Federation: GitHub's OIDC token is exchanged for short-lived credentials of `nsh-model-ci`, which may write to `nsh-models` only. No keys and no GitHub secrets |
+| Alerts | Email on promotion, kept production, blocked gate and failure; the SMTP password and recipients live in GCP Secret Manager |
+
+```bash
+dvc repro register                                   # the whole model pipeline, ending in a push or a recorded rollback
+python -m nsh_pipeline.registry.rollback --previous --reason "drift after release"
+```
+
+Runs: [Model pipeline workflow](https://github.com/jaira26/nsh-data-pipeline/actions/workflows/train.yml) (each run's summary shows the registry decision).
+
+Tests: `pytest tests/registry`. Decisions: see the registry rows in [docs/decisions.md](docs/decisions.md).
+
+## 23. Cloud deployment & continuous deployment (phase 3)
+
+Owner: Hiral. Full details: [docs/deployment.md](docs/deployment.md).
+
+The Ask API runs on **Cloud Run** (`arp-api`, us-east1, authenticated) with the registry's production denial model
+**baked into the image**, so one image is one model version and rolling back a revision also rolls back the model.
+
+| Piece | How |
+|---|---|
+| Infrastructure as code | `deploy/setup.sh`: Docker repository + image cleanup, runtime service account with no roles, least-privilege CI roles, the service, who may call it, a monthly budget alert. Idempotent; `DRY_RUN=1` |
+| Deploy | `deploy/deploy.sh`: stage the production model → skip if already live → build and push → new revision with **no traffic** → smoke test `/health` (model version) and `/predict` → 100 % traffic → smoke test again → **automatic rollback** if it fails |
+| Record | `reports/deploy/deployment.json` + `history.jsonl`, Cloud Logging (`arp-deployments`), an alert email on failure or rollback |
+| CD | `.github/workflows/deploy.yml`: deploys when the model pipeline on `main` **promotes** a model, when serving code changes on `main`, or by hand; pull requests run lint and tests (label `deploy-test` for a full deploy from the branch). Keyless, like phase 2 |
+| Cost | scale to zero, at most 3 instances, 10 newest images kept, 50 USD budget alert |
+
+```bash
+GCP_PROJECT_ID=nsh-capstone-hiral bash deploy/setup.sh     # infrastructure (once; safe to re-run)
+GCP_PROJECT_ID=nsh-capstone-hiral bash deploy/deploy.sh    # deploy production by hand (CI does it automatically)
+curl -H "Authorization: Bearer $(gcloud auth print-identity-token)" \
+  "$(gcloud run services describe arp-api --region us-east1 --format 'value(status.url)')/health"
+```
+
+Runs: [Deploy workflow](https://github.com/jaira26/nsh-data-pipeline/actions/workflows/deploy.yml); first full deploy from a branch: [run 47600617788](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47600617788).
+
+Tests: `pytest tests/deploy`. Decisions: rows 156–162 in [docs/decisions.md](docs/decisions.md).
 
 ---
 

@@ -222,6 +222,28 @@ registry:
     repository: nsh-models         # GCP_AR_REPOSITORY overrides; generic-format Artifact Registry repo
     package: nsh-denial-model
 
+# Phase 3 (Hiral): Cloud Run deployment of the Ask API with the production denial model. See docs/deployment.md.
+deploy:
+  service: arp-api                 # Cloud Run service (name already used in docs/app.md)
+  region: us-east1                 # same region as the model registry; GCP_REGION overrides
+  docker_repository: nsh-docker    # Artifact Registry, Docker format, for serving images (nsh-models stays for bundles)
+  image: arp-api                   # tag = <model_version>-<git sha 7>: one tag per model + code combination
+  runtime_service_account: arp-api-run   # needs no roles: the model is inside the image
+  model_source: baked              # production bundle copied into the image at build; one revision = one model version
+  cpu: 1
+  memory: 2Gi                      # pandas + scikit-learn + LightGBM + DuckDB
+  min_instances: 0                 # scale to zero when idle (cost control)
+  max_instances: 3
+  concurrency: 20                  # requests per instance
+  timeout_seconds: 60
+  allow_unauthenticated: false     # callers need an identity token with roles/run.invoker
+  smoke_test:
+    retries: 5                     # cold start can take a few seconds
+    max_latency_ms: 3000
+  keep_images: 10                  # older serving images are deleted (cost control)
+  budget_usd: 50                   # monthly budget alert for the project: email at 50 / 90 / 100 % and forecast 100 %
+  record_file: reports/deploy/deployment.json
+
 # Final phase (Jairaghavendra): ARP warehouse, golden questions and fine-tuning data. See docs/semantic_layer.md.
 warehouse:
   path: data/warehouse/arp.duckdb  # read-only DuckDB file; governed views only are queryable

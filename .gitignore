@@ -262,3 +262,5 @@ reports/llm_validation/
 
 # Retraining loop runtime state (outcomes, history): attached to PRs / runs, not committed
 reports/retraining/
+
+reports/deploy/

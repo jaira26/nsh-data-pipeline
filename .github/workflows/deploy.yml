@@ -1,0 +1,224 @@
+# Deploy (phase 3, Hiral): the registry's production model + the serving code -> Cloud Run service arp-api.
+# The job runs deploy/deploy.sh, the same script you run locally: stage -> skip if live -> build/push ->
+# candidate revision with no traffic -> smoke test -> 100% traffic -> smoke test -> automatic rollback on failure.
+# Every run is recorded in reports/deploy/deployment.json (uploaded as an artifact) and Cloud Logging.
+# See docs/deployment.md.
+#
+#   model pipeline on main finished and promoted a new version  -> deploy
+#   push to main that changes the serving code                  -> deploy
+#   Actions tab -> Run workflow                                  -> deploy (options: force, demo failure)
+#   pull request                                                 -> checks only (lint + deploy tests);
+#                                                                   add the label deploy-test for a full deploy
+# No stored credentials: GCP login is Workload Identity Federation, alert secrets come from Secret Manager.
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: ["Model pipeline"]
+    types: [completed]
+    branches: [main]
+  push:
+    branches: [main]
+    paths: &serving_paths
+      - "src/**"                      # the image holds all of src/, so any code change is a new image
+      - "evals/**"
+      - "params.yaml"
+      - "pyproject.toml"
+      - "requirements.txt"
+      - "Dockerfile.serve"
+      - "deploy/**"
+      - "tests/deploy/**"
+      - ".github/workflows/deploy.yml"
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+    paths: *serving_paths
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Redeploy even if this exact image is already live"
+        type: boolean
+        default: false
+      demo_fail:
+        description: "Make a smoke test fail on purpose (shows the safe failure / automatic rollback)"
+        type: choice
+        options: [none, candidate, live]
+        default: none
+
+permissions:
+  contents: read
+
+env:
+  # Not secrets: identifiers only (same as train.yml). Access is granted by GCP to this repository alone.
+  GCP_PROJECT_ID: nsh-capstone-hiral
+  GCP_WIF_PROVIDER: projects/711808422691/locations/global/workloadIdentityPools/github/providers/github-repo
+  GCP_SERVICE_ACCOUNT: nsh-model-ci@nsh-capstone-hiral.iam.gserviceaccount.com
+  SMTP_HOST: smtp.gmail.com
+  SMTP_PORT: "587"
+  SMTP_USER: nshcapestonealerts@gmail.com
+  ALERT_EMAIL_FROM: nshcapestonealerts@gmail.com
+
+jobs:
+  # Every event: the workflow, the scripts and the deploy logic must be valid before anything deploys.
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Lint workflows (actionlint, includes shellcheck of run blocks)
+        run: docker run --rm -v "$PWD":/repo -w /repo rhysd/actionlint:1.7.12 -color
+
+      - name: Lint deploy scripts (shellcheck, bash -n)
+        run: |
+          shellcheck deploy/*.sh
+          for f in deploy/*.sh; do bash -n "$f"; done
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install -e ".[dev]"
+
+      - name: Deploy unit tests (stage, smoke test, record, rollback decisions)
+        run: pytest tests/deploy -q
+
+  # Decide whether this event should deploy. Model pipeline runs deploy only when they promoted a new version.
+  gate:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read                   # read the model pipeline run's artifact (registry decision)
+    outputs:
+      deploy: ${{ steps.decide.outputs.deploy }}
+    steps:
+      - name: Download the model pipeline's registry decision
+        if: github.event_name == 'workflow_run'
+        continue-on-error: true       # no artifact -> no decision -> no deploy
+        uses: actions/download-artifact@v4
+        with:
+          name: model-pipeline-${{ github.event.workflow_run.id }}
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/pipeline
+
+      - name: Decide
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          HAS_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'deploy-test') }}
+        run: |
+          deploy=false
+          case "$EVENT" in
+            push|workflow_dispatch)
+              deploy=true; reason="$EVENT" ;;
+            pull_request)
+              if [[ "$SAME_REPO" == true && "$HAS_LABEL" == true ]]; then
+                deploy=true; reason="pull request with the deploy-test label"
+              else
+                reason="pull request: checks only (add the deploy-test label for a full deploy)"
+              fi ;;
+            workflow_run)
+              decision="$RUNNER_TEMP/pipeline/reports/model/registry_decision.json"
+              if [[ "$RUN_EVENT" == pull_request ]]; then
+                reason="model pipeline ran for a pull request"
+              elif [[ "$RUN_CONCLUSION" != success ]]; then
+                reason="model pipeline did not succeed ($RUN_CONCLUSION)"
+              elif [[ ! -f "$decision" ]]; then
+                reason="model pipeline left no registry decision"
+              elif python3 -c 'import json, sys; sys.exit(0 if json.load(open(sys.argv[1])).get("promoted") else 1)' "$decision"; then
+                deploy=true; reason="model pipeline promoted a new version"
+              else
+                reason="model pipeline kept the current production model"
+              fi ;;
+            *) reason="unexpected event $EVENT" ;;
+          esac
+          echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
+          echo "### Deploy decision: $deploy ($reason)" >> "$GITHUB_STEP_SUMMARY"
+          echo "deploy=$deploy: $reason"
+
+  deploy:
+    needs: [check, gate]
+    if: needs.gate.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write                 # GitHub OIDC token for Workload Identity Federation (no stored key)
+    concurrency:
+      group: deploy-arp-api           # one deploy at a time; never cancel one halfway through a traffic shift
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install -e .
+
+      # Keyless: short-lived nsh-model-ci credentials for gcloud, plus an identity token for the smoke tests.
+      # The token's audience "arp-api" is a custom audience on the service (deploy/setup.sh), so the same
+      # token is accepted at the candidate tag URL and at the live URL.
+      - name: Authenticate to GCP (Workload Identity Federation)
+        id: gcp
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.GCP_WIF_PROVIDER }}
+          service_account: ${{ env.GCP_SERVICE_ACCOUNT }}
+          create_credentials_file: true
+          token_format: id_token
+          id_token_audience: arp-api
+          id_token_include_email: true
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Read alert secrets from GCP Secret Manager
+        id: secrets
+        uses: google-github-actions/get-secretmanager-secrets@v2
+        with:
+          secrets: |-
+            smtp_password:${{ env.GCP_PROJECT_ID }}/smtp-password
+            alert_email_to:${{ env.GCP_PROJECT_ID }}/alert-email-to
+
+      # The Ask API's golden engine reads the warehouse; it is built from the released small dataset (seconds).
+      - name: Build the warehouse (acquire -> preprocess -> warehouse)
+        run: |
+          as_of="$(python -c "import yaml; print(yaml.safe_load(open('params.yaml'))['reference_date'])")"
+          python -m nsh_pipeline.acquire.download --params params.yaml --out-dir data/raw
+          python -m nsh_pipeline.preprocess.run --raw-dir data/raw --out-dir data/processed --as-of "$as_of"
+          python -m nsh_pipeline.semantic.warehouse --processed-dir data/processed --params params.yaml
+
+      - name: Deploy (deploy/deploy.sh)
+        env:
+          ID_TOKEN: ${{ steps.gcp.outputs.id_token }}
+          FORCE: ${{ inputs.force && '1' || '0' }}
+          DEMO_FAIL: ${{ inputs.demo_fail != 'none' && inputs.demo_fail || '' }}
+          SMTP_PASSWORD: ${{ steps.secrets.outputs.smtp_password }}
+          ALERT_EMAIL_TO: ${{ steps.secrets.outputs.alert_email_to }}
+        run: bash deploy/deploy.sh
+
+      - name: Upload the deployment record
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deployment-${{ github.run_id }}
+          if-no-files-found: ignore
+          path: |
+            reports/deploy/
+            build/serve/stage.json
