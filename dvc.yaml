@@ -293,3 +293,34 @@ stages:
     outs:
       - data/scoring
     always_changed: true                 # the production model lives in the registry, outside DVC
+
+  # Final phase (Het): LLM fairness. Execution accuracy by domain, client segment (state, group size, VIP), role and
+  # phrasing on the test split; a slice more than max_gap_pts below the rest (Fisher + Bonferroni, min slice size)
+  # fails the gate and gets a request for extra fine-tuning pairs. Asks the model itself (evals.model, or
+  # llm_fairness.model), so it re-runs when the model, the questions or the warehouse change. Exit 1 when a slice
+  # is flagged (llm_fairness.fail_on_gate). See docs/llm_fairness.md.
+  llm_fairness:
+    cmd: python -m nsh_pipeline.fairness.run --params params.yaml
+    deps:
+      - data/warehouse
+      - evals/questions.jsonl
+      - semantic_layer
+      - src/nsh_pipeline/fairness
+      - src/nsh_pipeline/evals
+      - src/nsh_pipeline/guard
+    params:
+      - llm_fairness
+      - evals.model
+      - evals.golden_user
+      - evals.default_tolerance
+      - evals.fake
+      - api.users
+      - guard
+      - llm
+      - nl2sql
+    metrics:
+      - reports/fairness/fairness.json:
+          cache: false
+    outs:
+      - reports/fairness/fairness.md:
+          cache: false
