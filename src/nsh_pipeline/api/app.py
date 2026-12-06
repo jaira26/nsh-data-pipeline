@@ -78,8 +78,6 @@ ENGINE_FAILED = "The engine failed; the error is logged."
 def api_settings(params: dict) -> dict:
     """params.yaml -> api with defaults; the data version falls back to the dataset release tag."""
     settings = {**DEFAULTS, **(params.get("api") or {})}
-    if os.environ.get("API_ENGINE"):   # Cloud Run switches to nl2sql without a different params.yaml
-        settings["engine"] = os.environ["API_ENGINE"]
     if not settings["data_version"]:
         match = _RELEASE_TAG.search((params.get("dataset") or {}).get("url") or "")
         settings["data_version"] = match.group(1) if match else None

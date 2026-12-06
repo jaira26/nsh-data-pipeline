@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from nsh_pipeline.finetune import export, retrain, select, train, tune
+from nsh_pipeline.finetune import export, retrain, select, train, tune, vertex
 from nsh_pipeline.finetune.dataset import build_sft
 from nsh_pipeline.finetune.settings import finetune_settings
 from nsh_pipeline.nl2sql.llm import LLMError
@@ -98,8 +98,7 @@ def test_choose_respects_the_latency_budget():
     assert select.choose([slow], 1000)["name"] == "slow"          # nothing within budget: best overall
 
 
-def test_llama_cpp_export_plan_and_run(sft_params, tmp_path, monkeypatch):
-    sft_params = {**sft_params, "finetune": {**sft_params["finetune"], "export": {"method": "llama_cpp"}}}
+def test_export_plan_and_run(sft_params, tmp_path, monkeypatch):
     run_dir = tmp_path / "run"
     train.train(sft_params, output_dir=run_dir, trainer=fake_trainer, log_mlflow=False)
     planned = export.export(sft_params, run_dir, dry_run=True)
@@ -114,6 +113,16 @@ def test_llama_cpp_export_plan_and_run(sft_params, tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="gguf"):
         export.export(sft_params, run_dir, runner=lambda cmd, check: SimpleNamespace(returncode=1),
                       merge=lambda *a: None)
+
+
+def test_vertex_job_spec(capsys):
+    settings = finetune_settings({"finetune": {"vertex": {"staging_bucket": "gs://b"}}})
+    spec = vertex.job_spec(settings, "tune", "feat/x", "--quick")
+    pool = spec["worker_pool_specs"][0]
+    assert pool["machine_spec"]["accelerator_type"] == "NVIDIA_L4" and spec["base_output_dir"] == "gs://b/finetune"
+    script = pool["container_spec"]["args"][0]
+    assert "--branch feat/x" in script and script.endswith("nsh_pipeline.finetune.tune --params params.yaml --quick")
+    assert vertex.main(["--print"])["display_name"].startswith("nsh-llm-train")
 
 
 def test_retrain_plan_and_outcomes(ft_params, tmp_path):

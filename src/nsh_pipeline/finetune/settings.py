@@ -4,7 +4,7 @@ from __future__ import annotations
 import copy
 
 DEFAULTS = {
-    "base_model": "Qwen/Qwen2.5-Coder-1.5B-Instruct",   # small: fine-tunes on one T4, serves on a CPU
+    "base_model": "Qwen/Qwen2.5-Coder-1.5B-Instruct",   # small: faster fine-tuning, serves on a CPU
     "quick_model": "Qwen/Qwen2.5-Coder-0.5B-Instruct",   # smoke runs and fast trials
     "data_dir": "data/finetune",
     "sft_dir": "data/finetune_sft",   # not inside data/finetune: that is another DVC stage's output
@@ -19,7 +19,7 @@ DEFAULTS = {
     "lora": {"r": 16, "alpha": 32, "dropout": 0.05,
              "target_modules": ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]},
     "train": {"learning_rate": 2e-4, "epochs": 2, "batch_size": 4, "grad_accum": 4, "warmup_ratio": 0.03,
-              "eval_steps": 100, "save_steps": 100, "max_steps": -1},
+              "eval_steps": 100, "max_steps": -1},
     "search": [                      # tune: each trial overrides lora / train keys
         {"lora.r": 8, "lora.alpha": 16, "train.learning_rate": 2e-4},
         {"lora.r": 16, "lora.alpha": 32, "train.learning_rate": 2e-4},
@@ -29,20 +29,16 @@ DEFAULTS = {
     "eval_split": "validation",
     "eval_limit": None,              # cap questions per evaluation (fast trials); None = all
     "selection": {"latency_budget_ms": 8000, "min_improvement": 0.0, "candidates": [
-        {"name": "qwen2.5-coder-1.5b-untuned", "backend": "ollama", "model": "qwen2.5-coder:1.5b"},
         {"name": "qwen2.5-coder-7b-untuned", "backend": "ollama", "model": "qwen2.5-coder:7b"},
-        {"name": "nsh-sql (fine-tuned 1.5b)", "backend": "ollama", "model": "nsh-sql"},
+        {"name": "qwen2.5-coder-1.5b-untuned", "backend": "ollama", "model": "qwen2.5-coder:1.5b"},
+        {"name": "sqlcoder-7b", "backend": "ollama", "model": "sqlcoder:7b"},
+        {"name": "llama3.1-8b", "backend": "ollama", "model": "llama3.1:8b"},
+        {"name": "nsh-sql-ft", "backend": "ollama", "model": "nsh-sql-ft:latest"},
     ]},
-    # method ollama: `ollama create --quantize` straight from the merged model (no llama.cpp build needed);
-    # method llama_cpp: convert_hf_to_gguf.py + llama-quantize from export.llama_cpp_dir
-    "export": {"method": "ollama", "llama_cpp_dir": "", "quantization": "Q4_K_M", "ollama_name": "nsh-sql"},
-    # The fine-tuning job runs in the project that has a GPU (Spot T4 quota), not necessarily the serving project.
-    "vertex": {"project": "", "region": "us-central1", "machine_type": "n1-standard-8",
-               "accelerator": "NVIDIA_TESLA_T4", "accelerator_count": 1, "spot": True,
-               "image": "us-docker.pkg.dev/vertex-ai/training/pytorch-gpu.2-4.py310:latest",
-               "staging_bucket": "", "service_account": ""},
-    # Where an exported model is published (generic Artifact Registry repository; the serving project's)
-    "publish": {"project": "", "location": "us-east1", "repository": "nsh-models", "package": "nsh-sql"},
+    "export": {"llama_cpp_dir": "", "quantization": "Q4_K_M", "ollama_name": "nsh-sql-ft"},
+    "vertex": {"region": "us-central1", "machine_type": "g2-standard-8", "accelerator": "NVIDIA_L4",
+               "accelerator_count": 1, "image": "us-docker.pkg.dev/deeplearning-platform-release/gcr.io/"
+               "pytorch-cu124.2-4.py310", "staging_bucket": "", "service_account": ""},
     "mlflow": {"experiment": "nsh-llm-finetune"},
 }
 
