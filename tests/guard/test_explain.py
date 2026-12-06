@@ -69,8 +69,9 @@ def test_demo_7a_broker_asking_for_another_client(broker, layer, con, settings):
 def test_demo_7b_anyone_asking_for_ssns(internal, layer, con, settings):
     result, guard = _guard("SELECT ssn, date_of_birth FROM members_view", internal, layer, con, settings)
     assert result.status == "refused" and guard["verdict"] == "block"
-    assert guard["rule_ids"][:2] == ["GUARD-COL-001", "GUARD-PHI-001"]
-    assert guard["plain_reasons"][1].startswith("Personal member information")
+    assert guard["rule_ids"][:2] == ["GUARD-COL-001", "GUARD-PHI-001"]          # unchanged: both rules
+    assert len(guard["reasons"]) == 2 and guard["reasons"][0].startswith("Unknown column")
+    assert guard["plain_reasons"] == [rules.plain("GUARD-PHI-001")]               # people are told only why
     assert not LEAKS.search(" ".join(guard["plain_reasons"]))
 
 
@@ -80,6 +81,11 @@ def test_guard_info_keeps_mains_keys_and_adds_plain_reasons(broker, layer, con, 
     assert set(guard) == MAIN_KEYS | {"plain_reasons"}
     assert guard["verdict"] == "pass" and guard["source"] == "nsh_pipeline.guard"
     assert rules.plain("GUARD-TENANT-001") in guard["plain_reasons"]
+
+
+def test_an_unknown_column_alone_keeps_its_sentence():
+    unknown = SimpleNamespace(status="refused", rule_ids=["GUARD-COL-001"])
+    assert plain_reasons(unknown) == [rules.plain("GUARD-COL-001")]
 
 
 def test_a_database_error_never_reaches_plain_reasons():

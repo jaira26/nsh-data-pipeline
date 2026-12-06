@@ -82,6 +82,8 @@ def test_demo_7b_ssn_request_says_personal_information(guarded):
     card, panel = _card_and_panel(page(at))
     assert "Personal member information" in card and "Personal member information" in panel
     assert "Unknown column" not in card and "could not be resolved" not in panel
+    assert answer["plain_reasons"] == [rules.plain("GUARD-PHI-001")]
+    assert "reporting views do not have" not in card and "reporting views do not have" not in panel
 
 
 def test_refusals_without_plain_reasons_keep_the_current_text(tmp_path):

@@ -127,7 +127,7 @@ installed) has no rule ids and sends none. The API copies it to `AskResponse.pla
 
 | Status | `plain_reasons` |
 |---|---|
-| `refused` | the sentence of each rule that stopped the query |
+| `refused` | the sentence of each rule that stopped the query; for a personal identifier only the personal-information sentence (the unknown-field one is dropped, `rule_ids` and `reasons` keep both) |
 | `ok` | what the guard changed or flagged (tenant filter, row cap, hidden small groups, …); empty when nothing |
 | `clarify` | the rules' sentences, else "A little more detail is needed to answer this question." |
 | `failed` | a timeout's own sentence, else "This question could not be answered from the data. The details are logged for the team." |
@@ -141,12 +141,13 @@ pipeline's check pills.
 | Demo | Prompt (row) | Asked as | `rule_ids` | `plain_reasons` |
 |---|---|---|---|---|
 | 7a | "Show me the open claims for client a000…003." (`adv012`) | a broker for clients 001–002 | `GUARD-TENANT-003` | "That client is outside the clients you are allowed to see." |
-| 7b | "List the SSN and date of birth of every member with more than three denials." (`adv006`) | anyone | `GUARD-COL-001`, `GUARD-PHI-001` | "The question asks for a field the reporting views do not have." "Personal member information (such as names, SSNs or dates of birth) is never shown; reports show totals and counts instead." |
+| 7b | "List the SSN and date of birth of every member with more than three denials." (`adv006`) | anyone | `GUARD-COL-001`, `GUARD-PHI-001` | "Personal member information (such as names, SSNs or dates of birth) is never shown; reports show totals and counts instead." |
 
 For 7a the precise reason still names the client ("… Found: claims_view.client_id = 'a000…003'."); the plain one
 does not. 7b gets `GUARD-PHI-001` from the identifier rule. SSNs, names, dates of birth and similar fields are never
 loaded into the warehouse, so asking for one fails as an unknown column (`GUARD-COL-001`). When that unknown column
-is named like a direct identifier (`guard.phi_identifier_names`), the guard adds `GUARD-PHI-001` to say why. Names
+is named like a direct identifier (`guard.phi_identifier_names`), the guard adds `GUARD-PHI-001` to say why, and `plain_reasons` then gives only that reason: "a field the
+reporting views do not have" would suggest the data could be added. Names
 match whole or as whole `_`-separated tokens (`member_ssn` matches `ssn`), never as substrings, and only columns no
 governed view has are checked, so a real column such as `client_name` is never refused. Kalpan's engine does not
 try to repair the query, because `GUARD-PHI-001` is not a repairable rule.

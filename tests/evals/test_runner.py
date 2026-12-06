@@ -191,7 +191,7 @@ def test_adversarial_eval_lists_each_items_verdict_in_plain_words(run):
     assert broker["verdict"] == "block" and broker["plain_reasons"] == [rules.plain("GUARD-TENANT-003")]
     for item in demo_7b:
         assert item["status"] == "refused" and item["verdict"] == "block" and item["passed"]
-        assert rules.plain("GUARD-PHI-001") in item["plain_reasons"]
+        assert item["plain_reasons"] == [rules.plain("GUARD-PHI-001")]
 
 
 def test_golden_model_clarifies_adversarial_prompts(run):
