@@ -187,6 +187,8 @@ def test_settings_take_the_data_version_from_the_dataset_release():
     params = {"dataset": {"url": "https://github.com/o/r/releases/download/data-v2.0/nsh-raw-small-v2.0.tar.gz"}}
     assert api_settings(params)["data_version"] == "data-v2.0"
     assert api_settings({"api": {"data_version": "x"}})["data_version"] == "x"
+    assert api_settings({"api": {"engine": "golden"}}, env={})["engine"] == "golden"
+    assert api_settings({"api": {"engine": "golden"}}, env={"API_ENGINE": "nl2sql"})["engine"] == "nl2sql"
 
 
 def test_cache_expires_and_evicts_least_recently_used():

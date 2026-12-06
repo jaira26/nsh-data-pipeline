@@ -9,7 +9,7 @@ def fake_http(responses):
     """responses: list of (status, body, latency) or an exception, consumed in call order."""
     calls = []
 
-    def http(method, url, body=None, token=None):
+    def http(method, url, body=None, token=None, timeout=None):
         calls.append((method, url, body, token))
         item = responses.pop(0)
         if isinstance(item, Exception):
@@ -75,3 +75,18 @@ def test_a_refused_ask_fails_the_smoke_test():
 
     http, _ = fake_http([(200, HEALTHY, 50), (200, PREDICTED, 80), OSError("reset")])
     assert not smoke_test("https://x", VERSION, http=http, sleep=lambda s: None, ask_question=QUESTION)["passed"]
+
+
+def test_expect_engine_catches_the_golden_stand_in():
+    """PR #64's first LLM deploy: an image older than API_ENGINE answered /ask with golden-sql and passed."""
+    golden_health = {**HEALTHY, "engine": "golden"}
+    golden_answer = {"status": "ok", "row_count": 10, "engine": "golden"}
+    http, _ = fake_http([(200, golden_health, 50), (200, PREDICTED, 80), (200, golden_answer, 700)])
+    result = smoke_test("https://x", VERSION, http=http, sleep=lambda s: None, ask_question=QUESTION,
+                        expect_engine="nl2sql")
+    assert not result["passed"] and not result["checks"]["engine"] and not result["checks"]["ask"]
+    assert "deploy arp-api from main first" in result["reasons"][0]
+    llm_health, llm_answer = {**HEALTHY, "engine": "nl2sql"}, {**golden_answer, "engine": "nl2sql"}
+    http, _ = fake_http([(200, llm_health, 50), (200, PREDICTED, 80), (200, llm_answer, 9000)])
+    assert smoke_test("https://x", VERSION, http=http, sleep=lambda s: None, ask_question=QUESTION,
+                      expect_engine="nl2sql")["passed"]

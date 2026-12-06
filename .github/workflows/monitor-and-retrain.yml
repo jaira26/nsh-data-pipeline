@@ -29,7 +29,7 @@ on:
         options: [none, data_shift, schema_change, question_drift, late_labels, concept_drift]
         default: none
       force:
-        description: "Retrain the denial model even if monitoring or the guards say no"
+        description: "Retrain (denial model and LLM) even if monitoring or the guards say no"
         type: boolean
         default: false
   pull_request:
@@ -147,6 +147,16 @@ jobs:
             echo "denial_code=$denial_code"
           } | tee -a "$GITHUB_OUTPUT"
 
+      # Quality events -> Cloud Logging (log arp-quality) -> alerts "NSH: accuracy drop" and "NSH: drift detected".
+      - name: Quality events (accuracy drop, drift) for the alerts
+        if: always() && env.READ_ONLY != '1' && steps.prod.outputs.period != ''
+        env:
+          PERIOD: ${{ steps.prod.outputs.period }}
+        run: |
+          python -m nsh_pipeline.deploy.quality monitoring --decision "reports/monitoring/$PERIOD/decision.json" --model llm
+          python -m nsh_pipeline.deploy.quality monitoring --decision "reports/monitoring/denial/$PERIOD/decision.json" \
+            --model denial
+
       - name: 3 Denial model retraining (retraining.run, with its guards)
         id: retrain
         env:
@@ -193,21 +203,36 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run deploy.yml --ref main --repo "$GITHUB_REPOSITORY"
 
-      - name: 4 LLM retraining (needs a GPU)
+      - name: 4 LLM retraining (guards, then a GPU)
         id: llm
         if: steps.monitor.outputs.llm_retrain == 'true' || (inputs.force && github.event_name == 'workflow_dispatch')
         env:
           PERIOD: ${{ steps.prod.outputs.period }}
+          FORCE: ${{ inputs.force && '1' || '0' }}
           SMTP_PASSWORD: ${{ steps.secrets.outputs.smtp_password }}
           ALERT_EMAIL_TO: ${{ steps.secrets.outputs.alert_email_to }}
         run: |
           set -uo pipefail
+          # Guards (params.yaml -> llm_retraining): cooldown, weekly limit, new golden questions. The history lives in
+          # GCS so they hold across runs; only a started job counts. force (manual run) overrides them.
+          mkdir -p reports/retraining
+          hist=reports/retraining/llm_history.jsonl
+          gcloud storage cp "$STATE_URI/llm_history.jsonl" "$hist" 2>/dev/null || echo "no LLM retrain history yet"
+          python -m nsh_pipeline.retraining.llm_guards check --history "$hist" | tee reports/retraining/llm_guards.json
+          allowed="$(python -c "import json; print(str(json.load(open('reports/retraining/llm_guards.json'))['allowed']).lower())")"
           gpus="$(gcloud compute project-info describe --project "$GCP_PROJECT_ID" \
             --format='value(quotas.limit)' --flatten=quotas --filter='quotas.metric=GPUS_ALL_REGIONS' 2>/dev/null || echo 0)"
-          if [ "${gpus%.*}" -ge 1 ] 2>/dev/null && [ "$READ_ONLY" != 1 ]; then
+          if [ "$allowed" != true ] && [ "$FORCE" != 1 ]; then
+            result=blocked
+          elif [ "${gpus%.*}" -ge 1 ] 2>/dev/null && [ "$READ_ONLY" != 1 ]; then
             python -m nsh_pipeline.finetune.vertex --command retrain && result=submitted || result=failed
           else
             result=deferred
+          fi
+          mapfile -t reasons < <(python -c "import json; [print('--reason=' + r) for r in json.load(open('reports/retraining/llm_guards.json'))['reasons']]")
+          python -m nsh_pipeline.retraining.llm_guards record --history "$hist" --result "$result" --period "$PERIOD" "${reasons[@]}"
+          if [ "$READ_ONLY" != 1 ]; then
+            gcloud storage cp "$hist" "$STATE_URI/llm_history.jsonl"
           fi
           echo "result=$result" | tee -a "$GITHUB_OUTPUT"
           RESULT="$result" GPUS="$gpus" python - <<'EOF'
@@ -215,12 +240,16 @@ jobs:
           from nsh_pipeline.utils.alerts import send_alert
           period, result = os.environ["PERIOD"], os.environ["RESULT"]
           decision = json.load(open(f"reports/monitoring/{period}/decision.json"))
-          why = {"deferred": "no GPU in the project (GPUS_ALL_REGIONS = %s; decision 164)" % os.environ["GPUS"],
+          guards = json.load(open("reports/retraining/llm_guards.json"))
+          why = {"deferred": "no GPU in the project (GPUS_ALL_REGIONS = %s). Fine-tune on the team's GPUs and register "
+                             "the export with the 'LLM fine-tune and register' workflow, source=upload (decision 187)"
+                             % os.environ["GPUS"],
+                 "blocked": "retrain guards: " + "; ".join(guards["reasons"]),
                  "submitted": "fine-tuning job submitted to Vertex AI", "failed": "the Vertex AI submission failed"}
           print(f"LLM retrain {result}: {why[result]}")
           if os.environ.get("READ_ONLY") != "1":
               send_alert(f"[NSH] LLM retrain {result} for {period}", why[result],
-                         {"period": period, "reasons": decision.get("reasons")})
+                         {"period": period, "reasons": decision.get("reasons"), "guards": guards})
           EOF
 
       - name: 5 Summary

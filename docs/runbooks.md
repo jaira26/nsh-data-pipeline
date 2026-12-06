@@ -12,6 +12,10 @@ run `gcloud config set project nsh-capstone-hiral` and `gcloud config set run/re
 | `arp-api: slow responses` | [API slow](#api-slow) |
 | `arp-api: deployment failed or rolled back`, or the deploy email | [Deploy failed](#deploy-failed) |
 | `arp-reports: scheduled reports job failed` | [Reports job failed](#reports-job-failed) |
+| `NSH: accuracy drop` | [Accuracy drop](#accuracy-drop) |
+| `NSH: leak in answers (PHI or other tenant)` | [Leak](#leak) |
+| `NSH: drift detected` | [Drift](#drift) |
+| `arp-llm` slow, broken, or its model must be rolled back | [LLM service](#llm-service-arp-llm) |
 | Budget email (50 / 90 / 100 % of 50 USD) | [Cost](#cost) |
 | A revision passed its smoke tests but answers wrongly | [Manual rollback](#manual-rollback) |
 | GPU work refused / quota | [GPU quota](#gpu-quota) |
@@ -39,7 +43,8 @@ More than 5 responses with status 5xx in 5 minutes.
 
 ## API slow
 
-p95 latency above 10 s for 10 minutes. A single cold start (scale to zero) does not trigger it.
+p95 latency above 20 s (the latency target: p50 ≤ 10 s, p95 ≤ 20 s) for 10 minutes. A single cold start (scale
+to zero) does not trigger it. With the API on the LLM, check `arp-llm` first ([LLM service](#llm-service-arp-llm)).
 
 1. Dashboard: is it all endpoints or one? ("Latency by endpoint" uses the API's own `latency_ms`.)
 2. **All, with instances at the maximum (3):** more traffic than expected; raise `deploy.max_instances` or
@@ -86,6 +91,74 @@ The model rolls back with the revision (it is inside the image). To make the nex
 roll back the registry's production pointer ([model_registry.md](model_registry.md)) and run the Deploy workflow.
 Then move the reports job to the same image: `bash deploy/reports_job.sh <image of that revision>`.
 
+## Accuracy drop
+
+The nightly eval's gate (LLM execution accuracy more than 5 points below main, or below 85 %) or monitoring
+(the month's golden questions more than 5 points below the baseline; the denial model's PR-AUC more than 0.05
+below its test split) failed. The alert's log entry (`logName:"/logs/arp-quality"`) names the model, the check,
+the period and the run.
+
+```bash
+gcloud logging read 'logName:"/logs/arp-quality" AND jsonPayload.result="failed"' --limit 5 --freshness 2d
+```
+
+1. Open the run in the entry's `run_url`: the eval report (artifact `llm-eval-<run>`) or the decision
+   (`monitor-and-retrain-<run>`) lists the questions or features behind the drop.
+2. **A code or prompt change caused it** (the nightly eval right after a merge): revert the pull request. The prompt
+   is versioned in code (`nl2sql/prompt.py → PROMPT_VERSION`, recorded in every answer and eval report), so rolling
+   back a prompt is `git revert` of its commit as a pull request; LLM CI re-runs the gate before it merges.
+3. **A model caused it** (right after an LLM or denial deploy): roll the model back, see
+   [LLM service](#llm-service-arp-llm) or [Manual rollback](#manual-rollback).
+4. **The data changed** (monitoring, no deploy): monitor-and-retrain already decided; the denial model retrains
+   through its guards, the LLM retrain is deferred until a fine-tuned model is uploaded (decision 187).
+
+## Leak
+
+An answer in the eval contained a PHI identifier or another tenant's rows. **Severity critical:** the guard
+(Raj, `guard/`) let something through.
+
+1. Find the question in the eval report (`phi_leaks` / `tenant_leaks` rows in `reports/evals/<split>/eval.json`).
+2. If the change that caused it is already live: move the API back to the previous revision now
+   (`gcloud run services update-traffic arp-api --to-revisions <previous>=100`).
+3. Fix the guard rule in a pull request with a test for the question; the eval gate (100 % no leaks) must pass
+   before it merges.
+
+## Drift
+
+Monitoring found data, schema or question drift (LLM) or severe drift (denial model) for the month. The alert
+only reports; monitor-and-retrain decides about retraining with its guards.
+
+1. Read the decision: `reports/monitoring/<period>/decision.json` (LLM) or `reports/monitoring/denial/<period>/`
+   (denial model, with the Evidently report) in the run's artifact.
+2. **Schema drift:** a governed column is missing or changed: fix the semantic layer or the feed before anything
+   else (answers can be wrong).
+3. **Data or question drift:** check the retraining email of the same run (triggered, deferred or kept); force a
+   retrain by hand only if the guards blocked it and the drift is real: Actions → Monitor and retrain → force.
+4. The denial monitor also flags natural month-to-month drift (share of drifted features at the limit); if it
+   repeats every month with no accuracy drop, ask Raj to review `monitoring.denial` thresholds.
+
+## LLM service (`arp-llm`)
+
+**Slow `/ask` or timeouts.** A cold start loads the model (up to ~1 minute on CPU). Check `arp-llm`'s instances and
+latency in Cloud Run; the API waits up to 300 s. If the LLM is broken, move the API back to the deterministic engine:
+the previous `arp-api` revision (`gcloud run revisions list --service arp-api`) to 100 %.
+
+**Roll back the model.**
+
+```bash
+REGISTRY_BACKEND=gcp GCP_PROJECT_ID=nsh-capstone-hiral python -m nsh_pipeline.registry.llm production                                 # current version
+gcloud run revisions list --service arp-llm --limit 5                          # label model-version on each
+gcloud run services update-traffic arp-llm --to-revisions <previous revision>=100   # immediate
+REGISTRY_BACKEND=gcp GCP_PROJECT_ID=nsh-capstone-hiral python -m nsh_pipeline.registry.llm promote --version <older version>          # so the next deploy keeps it
+```
+
+**LLM deployment failed or rolled back.** The email and `reports/deploy/llm_deployment.json` (run artifact) say
+which step failed; traffic is already back on the previous revision. Re-run Actions → LLM deploy after the fix.
+
+**Demo day.** The day before: `gcloud run services update arp-llm --min-instances 1` (and the same for `arp-api`)
+so nobody waits for a cold start, ask each demo question once to warm the model, and set both back to 0 after the
+demo (one CPU instance left on costs a few dollars a day).
+
 ## Cost
 
 Normal cost is close to zero: scale to zero, at most 3 instances, an hourly job of under a minute, Firestore and
@@ -94,7 +167,7 @@ Cloud Monitoring within their free tiers, the 10 newest images kept.
 1. Billing → Reports, grouped by service, for the last 7 days.
 2. **Cloud Run high:** `min_instances` must be 0 (`gcloud run services describe arp-api --format 'value(spec.template.metadata.annotations)'`).
 3. **Artifact Registry high:** the cleanup policy keeps 10 images; `bash deploy/setup.sh` re-applies it.
-4. **A GPU service** (once approved): set its min instances to 0 or delete it after the demo.
+4. **`arp-llm`:** min instances must be 0 except on demo day; a GPU service (once approved) the same.
 5. The budget only sends emails; it never stops a service.
 
 ## GPU quota

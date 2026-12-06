@@ -21,6 +21,19 @@ python -m nsh_pipeline.retraining.run --period 2025-06 --dry-run  # show the pla
 Settings: `params.yaml → retraining`. Hiral's workflow runs it after monitoring and redeploys the API when the
 outcome is `deployed`.
 
+## LLM retrain guards (`nsh_pipeline.retraining.llm_guards`, Hiral)
+
+When the LLM monitor says `retrain: true`, monitor-and-retrain step 4 first checks `params.yaml → llm_retraining`:
+no job within `cooldown_days` (7) of the last one, at most `max_runs_per_week` (1), and at least
+`min_new_golden_questions` new golden questions since the last job (0 while the golden set is fixed). A failed
+guard → **blocked** + email; otherwise the job is submitted when there is GPU quota, else **deferred** + email.
+Every decision is one line in `gs://nsh-capstone-hiral-vertex/state/retraining/llm_history.jsonl`; only
+`submitted` jobs count for the cooldown and the weekly limit. `force` on a manual run overrides the guards.
+
+```bash
+python -m nsh_pipeline.retraining.llm_guards check --history reports/retraining/llm_history.jsonl
+```
+
 ## Tests
 `tests/retraining/` (fake pipeline): skipped, deployed, kept (not better, and each failed gate), failed,
 deferred (labels, cooldown, weekly limit), forced runs, scoring only after a promotion, dry run, CLI.

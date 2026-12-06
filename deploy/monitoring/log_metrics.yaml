@@ -1,5 +1,6 @@
 # Log-based metrics from the API's audit lines (one JSON line per request, api/observability.py) and from the
-# deployment records (log arp-deployments, deploy/deploy.sh). Created or updated by deploy/observability.sh.
+# deployment records (log arp-deployments, deploy/deploy.sh + deploy/llm_deploy.sh) and from the quality events
+# (log arp-quality, deploy/quality.py). Created or updated by deploy/observability.sh.
 arp_api_events:
   description: "Ask API requests by event (ask, predict, feedback, report_*) and status, from the audit lines"
   filter: >-
@@ -31,7 +32,7 @@ arp_api_latency_ms:
   bucketOptions:
     exponentialBuckets: {numFiniteBuckets: 24, growthFactor: 1.6, scale: 1}
 arp_deployments:
-  description: "Deployments of arp-api by status (deployed, skipped, failed, rolled_back), from deploy/deploy.sh"
+  description: "Deployments of arp-api and arp-llm by status (deployed, skipped, failed, rolled_back), from deploy/deploy.sh and deploy/llm_deploy.sh"
   filter: >-
     logName:"/logs/arp-deployments" AND jsonPayload.event="deployment"
   metricDescriptor:
@@ -39,5 +40,24 @@ arp_deployments:
     valueType: INT64
     labels:
       - {key: status, valueType: STRING}
+      - {key: service, valueType: STRING}
   labelExtractors:
     status: EXTRACT(jsonPayload.status)
+    service: EXTRACT(jsonPayload.service)
+arp_quality:
+  description: "Quality checks (accuracy_drop, leak, drift) by model and result, from the nightly eval and monitoring (deploy/quality.py)"
+  filter: >-
+    logName:"/logs/arp-quality" AND jsonPayload.event="quality"
+  metricDescriptor:
+    metricKind: DELTA
+    valueType: INT64
+    labels:
+      - {key: check, valueType: STRING}
+      - {key: model, valueType: STRING}
+      - {key: result, valueType: STRING}
+      - {key: source, valueType: STRING}
+  labelExtractors:
+    check: EXTRACT(jsonPayload.check)
+    model: EXTRACT(jsonPayload.model)
+    result: EXTRACT(jsonPayload.result)
+    source: EXTRACT(jsonPayload.source)

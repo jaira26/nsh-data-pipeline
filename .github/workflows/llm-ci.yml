@@ -2,9 +2,10 @@
 # request that touches it, on main, and every night (the nightly eval). See docs/deployment.md (LLM CI).
 #
 # The eval runs the golden questions (validation split) and the adversarial prompts through the guard on the
-# data-v2.0 warehouse, with the offline model (evals.model: fake) - no GPU, no secrets, no GCP. A failed gate
-# (accuracy, refusals, PHI or tenant leaks; params.yaml -> evals.gate) fails the run. With Kalpan's engine and a
-# GPU the same steps take `--model nl2sql` (decision 164: GPU quota pending).
+# data-v2.0 warehouse, with the offline model (evals.model: fake) - no GPU, no secrets. A failed gate (accuracy,
+# refusals, PHI or tenant leaks; params.yaml -> evals.gate) fails the run. On main and at night the results also go
+# to Cloud Logging as quality events (deploy/quality.py, keyless login), which drive the accuracy-drop and leak
+# alerts. The real model is gated the same way when it is registered (finetune.yml, decision 188).
 name: LLM CI
 
 on:
@@ -30,6 +31,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write                    # keyless GCP login for the quality events (not used by pull requests)
 
 concurrency:
   group: llm-ci-${{ github.ref }}
@@ -113,6 +115,27 @@ jobs:
                                  if not c.get("skipped"))
               print(f"| {split} | {'passed' if gate.get('passed') else 'FAILED'} | {checks} |")
           EOF
+
+      # Quality events -> Cloud Logging (log arp-quality) -> alerts "NSH: accuracy drop" and "NSH: leak in answers".
+      - name: Authenticate to GCP (Workload Identity Federation)
+        if: always() && github.event_name != 'pull_request'
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/711808422691/locations/global/workloadIdentityPools/github/providers/github-repo
+          service_account: nsh-model-ci@nsh-capstone-hiral.iam.gserviceaccount.com
+
+      - uses: google-github-actions/setup-gcloud@v2
+        if: always() && github.event_name != 'pull_request'
+
+      - name: Quality events (accuracy drop, leaks) for the alerts
+        if: always() && github.event_name != 'pull_request'
+        env:
+          GCP_PROJECT_ID: nsh-capstone-hiral
+          SOURCE: ${{ github.event_name == 'schedule' && 'nightly_eval' || 'llm_ci' }}
+        run: |
+          for split in validation adversarial; do
+            python -m nsh_pipeline.deploy.quality eval --report "reports/evals/$split/eval.json" --source "$SOURCE"
+          done
 
       - name: Upload eval reports
         if: always()
