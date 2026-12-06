@@ -1,15 +1,22 @@
-# Cloud deployment & CD on GCP (phase 3)
+# Cloud deployment & CD on GCP
 
-Owner: Hiral Hitesh Rana · Guidelines §2, §3.1–3.3, §6.1–6.2, §6.4 · Settings: `params.yaml → deploy`
+Owner: Hiral Hitesh Rana · Deployment guidelines §2, §3.1–3.3, §6.1–6.2, §6.4 · final task assigner §5 (person 5)
+Settings: `params.yaml → deploy` · Code: `deploy/setup.sh`, `deploy/deploy.sh`, `src/nsh_pipeline/deploy/`,
+`Dockerfile.serve`, `.github/workflows/deploy.yml` · Decisions: rows 156–162 in [decisions.md](decisions.md)
+
+The Ask API (`arp-api`: `/predict`, `/health`, `/metrics`, `/ask`, …) runs on Cloud Run with the registry's
+production denial model inside the image. A promoted model or a serving-code change on `main` goes live with no
+manual step: GitHub Actions logs in without a key, builds the image, starts a new revision with no traffic, smoke
+tests it, moves the traffic, smoke tests again and rolls back by itself if anything fails. Every attempt is recorded.
 
 ## Decision
 
 | Question | Decision | Why |
 |---|---|---|
-| Cloud or edge | **Cloud** | The model scores card swipes for NSH's central reporting and operations systems; no device constraint, so edge (guidelines §4) does not apply |
+| Cloud or edge | **Cloud** | Users and NSH's reporting systems call one central service; no device constraint, so edge (guidelines §4) does not apply |
 | Provider | **Google Cloud Platform**, project `nsh-capstone-hiral` | Already hosts the model registry (Artifact Registry), keyless GitHub login (WIF) and the alert secrets |
-| Service | **Cloud Run**, service `arp-api` (the Ask API: `/predict`, `/health`, `/metrics`, …) | One container per version, HTTPS, scale to zero, per-request billing, revision history with instant rollback, Cloud Logging and Monitoring built in. GKE adds cluster work we don't need; Vertex AI endpoints keep a node running |
-| Model in the service | **Baked into the image** at build time | The workflow fetches the production bundle and adds it to the image as a local registry (`REGISTRY_BACKEND=local`). One image = one model version, so rolling back a revision also rolls back the model; no gcloud CLI and no GCP roles in the container |
+| Service | **Cloud Run**, service `arp-api` | One container per version, HTTPS, scale to zero, per-request billing, revision history with instant rollback, Cloud Logging and Monitoring built in. GKE adds cluster work we don't need; Vertex AI endpoints keep a node running |
+| Model in the service | **Baked into the image** at build time | The production bundle is staged into the image as a one-version local registry (`REGISTRY_BACKEND=local`). One image = one model version, so rolling back a revision also rolls back the model; the container needs no GCP roles |
 | Access | **Authenticated** (Cloud Run IAM, `roles/run.invoker`) | The API returns denial-risk scores; it is not public |
 
 ## Service settings
@@ -21,21 +28,114 @@ Owner: Hiral Hitesh Rana · Guidelines §2, §3.1–3.3, §6.1–6.2, §6.4 · S
 | Instances | min 0, max 3 | Scale to zero when idle; cap the cost |
 | Concurrency | 20 | Requests are small and quick |
 | Timeout | 60 s | Batch `/predict` of up to 1000 swipes |
-| Image | `us-east1-docker.pkg.dev/<project>/nsh-docker/arp-api:<model_version>-<sha7>` | Every tag names its model and code |
+| Image | `us-east1-docker.pkg.dev/<project>/nsh-docker/arp-api:<model_version>-<sha7>` | Every tag names its model and its code |
+| Revision labels | `model-version`, `git-sha` | Cloud Run stores images by digest; the labels say what each revision serves |
 | Runtime identity | `arp-api-run` service account, no roles | The model is inside the image |
 
-## How a deployment happens (planned, steps 3–7)
+## Infrastructure as code: `deploy/setup.sh`
 
-1. `.github/workflows/deploy.yml` starts when the model pipeline on `main` promotes a model, when serving code changes, or by hand.
-2. Keyless login (WIF) → read the production pointer → fetch its bundle.
-3. Build `Dockerfile.serve` with the bundle inside → push it to `nsh-docker`.
-4. Deploy a new Cloud Run revision with no traffic → smoke test `/health` (expected model version) and `/predict`.
-5. Pass → move 100% of traffic to it. Fail → traffic stays on the previous revision and an alert email goes out.
-6. Every attempt is written to `reports/deploy/deployment.json` and Cloud Logging.
+One idempotent script creates everything; a second run changes nothing (`exists`). `DRY_RUN=1` prints the
+commands without running them.
+
+```bash
+DRY_RUN=1 GCP_PROJECT_ID=nsh-capstone-hiral bash deploy/setup.sh   # show what would change
+GCP_PROJECT_ID=nsh-capstone-hiral bash deploy/setup.sh             # create / update
+INVOKERS="user:a@example.com" GCP_PROJECT_ID=... bash deploy/setup.sh   # optional: more people who may call it
+```
+
+| Step | Creates | Least privilege |
+|---|---|---|
+| 1 | Enables Cloud Run, Artifact Registry, IAM, Logging, Monitoring, Budget APIs | — |
+| 2 | Docker repository `nsh-docker` + cleanup policy (keep the 10 newest images, delete older) | — |
+| 3 | Runtime service account `arp-api-run` | no roles at all |
+| 4 | Roles for the CI identity `nsh-model-ci` | writer on `nsh-docker` only; `run.developer`; may act as `arp-api-run` only; log writer |
+| 5 | Service `arp-api` (placeholder image until the first deploy) | `--no-allow-unauthenticated` |
+| 6 | Custom audience `arp-api` | one CI identity token works for the candidate URL and the live URL |
+| 7 | `roles/run.invoker` for CI (+ `INVOKERS`) | nobody else can call the service |
+| 8 | Budget `nsh-capstone-hiral monthly`: 50 USD, email at 50 / 90 / 100 % and forecast 100 % | emails go to the billing admins; no address in the repo |
+
+The GCP project, Workload Identity Federation and the alert secrets come from phase 2
+([model_registry.md](model_registry.md), "GCP setup").
+
+## How a deployment happens: `deploy/deploy.sh`
+
+The same script runs on a laptop (your gcloud login) and in GitHub Actions (keyless).
+
+| Step | What | On failure |
+|---|---|---|
+| 1 stage | `nsh_pipeline.deploy.stage`: read the registry's production pointer, fetch that model bundle and the warehouse into `build/serve/`, write `stage.json` | stop |
+| 2 skip | Read the serving revision's labels; if it already serves this model + commit, record `skipped` and stop (`FORCE=1` deploys anyway) | — |
+| 3 build | `Dockerfile.serve` for linux/amd64, push to `nsh-docker` | stop, nothing changed |
+| 4 candidate | New revision with **no traffic**, reachable only at its `candidate` tag URL | record `failed`, alert |
+| 5 smoke | `nsh_pipeline.deploy.smoke` on the candidate: `/health` reports the expected model version, `/predict` answers a sample swipe within 3 s (5 retries) | record `failed`, alert; traffic never moved |
+| 6 promote | 100 % of traffic to the new revision, smoke test the live URL | traffic back to the previous revision, record `rolled_back`, alert |
+| 7 record | `reports/deploy/deployment.json` (latest) + `history.jsonl` (all), one JSON line to Cloud Logging (log `arp-deployments`, severity ERROR for failed / rolled back), the GitHub run summary | — |
+
+Run it by hand:
+
+```bash
+GCP_PROJECT_ID=nsh-capstone-hiral bash deploy/deploy.sh                    # deploy production (skips if live)
+FORCE=1 GCP_PROJECT_ID=nsh-capstone-hiral bash deploy/deploy.sh            # redeploy the same image
+FORCE=1 DEMO_FAIL=live GCP_PROJECT_ID=nsh-capstone-hiral bash deploy/deploy.sh   # show the automatic rollback
+```
+
+`DEMO_FAIL=candidate|live` makes that smoke test expect a wrong model version on purpose, to show the safe
+failure (`failed`, traffic never moved) or the automatic rollback (`rolled_back`).
+
+## Continuous deployment: `.github/workflows/deploy.yml`
+
+| Event | What happens |
+|---|---|
+| Model pipeline on `main` finished and its registry decision says **promoted** | deploy (a kept production model deploys nothing) |
+| Push to `main` that changes serving code (`src/`, `evals/`, `params.yaml`, `pyproject.toml`, `requirements.txt`, `Dockerfile.serve`, `deploy/`) | deploy |
+| Actions tab → Deploy → Run workflow | deploy; options: force, demo failure |
+| Pull request | checks only; the label `deploy-test` runs a full deploy from the branch |
+
+Jobs: `check` (actionlint, shellcheck, `pytest tests/deploy`) → `gate` (should this event deploy?) → `deploy`
+(keyless login + identity token with audience `arp-api`, alert secrets from Secret Manager, warehouse built from the
+released dataset, `deploy/deploy.sh`, record uploaded as an artifact). One deploy at a time; a running deploy is
+never cancelled. No GitHub secrets: the workflow holds identifiers only.
+
+## Rollback
+
+- **Automatic**: a failed live smoke test moves traffic back to the previous revision (step 6) and emails the team.
+- **Manual** (a revision that passed its smoke tests but misbehaves later):
+
+```bash
+gcloud run revisions list --service arp-api --region us-east1
+gcloud run services update-traffic arp-api --region us-east1 --to-revisions <previous-revision>=100
+```
+
+The model rolls back with the revision, because it is inside the image. To change which model the *next* deploy
+uses, roll back the registry's production pointer ([model_registry.md](model_registry.md)) and run the workflow.
+
+## Cost controls
+
+Scale to zero (min 0 instances) and at most 3 instances; the 10 newest images are kept and older ones deleted;
+a 50 USD monthly budget alert on the project. The budget only alerts; it never stops a service.
 
 ## Call the service
 
 ```bash
 URL=$(gcloud run services describe arp-api --region us-east1 --format 'value(status.url)')
 curl -H "Authorization: Bearer $(gcloud auth print-identity-token)" "$URL/health"
+gcloud run services proxy arp-api --region us-east1 --port 8090   # then http://localhost:8090/docs
 ```
+
+Your Google account needs `roles/run.invoker` on the service (`INVOKERS=...` in `setup.sh`).
+
+## Evidence
+
+| What | Where |
+|---|---|
+| Full deploy from a branch, run by GitHub | [run 47600617788](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47600617788): candidate → smoke → 100 % → smoke → `deployed`, `/predict` in 132 ms |
+| Automatic rollback | `FORCE=1 DEMO_FAIL=live` run: the new revision got traffic, failed the live smoke test, traffic returned to the previous revision, recorded `rolled_back` (ERROR) |
+| Skip when already live | `status: skipped`, "already serving …" |
+| Records | `reports/deploy/deployment.json` (run artifact `deployment-<run id>`), Cloud Logging log `arp-deployments` |
+
+
+## Next (final phase)
+
+Identity-Aware Proxy in front of the service (then `api.trust_iap_header: true`), a smoke test of `/ask`, the web
+app build in the image, the GPU model service `arp-llm`, Firestore and Cloud Scheduler for saved and scheduled
+reports, and re-scoring `swipe_risk` before a denial-model redeploy.

@@ -73,7 +73,7 @@ A footnote names the data version and date, the engine and the served denial mod
 | Piece | Cloud Run setting |
 |---|---|
 | App service (`arp-ui`) | `streamlit run src/nsh_pipeline/ui/app.py --server.port $PORT`, `ARP_API_URL` = the API service. The app forwards IAP's `X-Goog-Authenticated-User-Email` header to the API |
-| API service (`arp-api`) | `api.trust_iap_header: true`, `REGISTRY_BACKEND=gcp` + `GCP_PROJECT_ID` (so `/predict` loads the production denial model) |
+| API service (`arp-api`) | Running on Cloud Run ([deployment.md](deployment.md)). The production denial model is baked into the image (`REGISTRY_BACKEND=local`), so `/predict` needs no registry access. `api.trust_iap_header: true` once Identity-Aware Proxy is in front of the service (until then it stays false) |
 | Saved reports | `api.reports_file` locally; Firestore on Cloud Run (same five methods as `ReportStore`) |
 | Schedules | Cloud Scheduler → a Cloud Run job running `python -m nsh_pipeline.api.reports run-due` (hourly), with the SMTP secrets from Secret Manager |
 
