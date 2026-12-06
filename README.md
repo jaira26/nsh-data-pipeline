@@ -2,9 +2,11 @@
 
 [![CI](https://github.com/jaira26/nsh-data-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/jaira26/nsh-data-pipeline/actions/workflows/ci.yml)
 
-**MLOps Milestone 1: Data Pipeline.** An Airflow-orchestrated, DVC-versioned, fully tested pipeline that
-generates a realistic **synthetic** dataset for Nonstop Health (NSH), downloads and checksum-verifies it, validates
-it, cleans it into reporting tables, checks it for anomalies and bias, and versions every output.
+**ARP, the Agentic Reporting Platform for Nonstop Health (NSH).** Ask a reporting question in plain English and get
+back a checked, access-controlled report. An open-source LLM writes SQL over read-only governed views, a guard
+validates and scopes the SQL before it runs, and the Streamlit app composes the result into a report you can export,
+save and schedule. A denial-risk model scores every card swipe, so risk is one more thing you can ask about.
+Everything runs on a **synthetic**, DVC-versioned dataset built by the Airflow pipeline from phase 1.
 
 
 ---
@@ -28,10 +30,11 @@ it, cleans it into reporting tables, checks it for anomalies and bias, and versi
 15. [Known limitations](#15-known-limitations)
 16. [Troubleshooting](#16-troubleshooting)
 17. [Team contributions](#17-team-contributions)
-18. [Model training, tuning & selection (phase 2)](#18-model-training-tuning--selection-phase-2)
-19. [Validation & sensitivity analysis (phase 2)](#19-validation--sensitivity-analysis-phase-2)
-20. [Model bias & fairness-aware selection (phase 2)](#20-model-bias--fairness-aware-selection-phase-2)
-21. [Training data (phase 2)](#21-training-data-phase-2)
+- [Phase 2: denial-model experiment](#phase-2-denial-model-experiment)
+18. [Model training, tuning & selection (phase-2 experiment)](#18-model-training-tuning--selection-phase-2-experiment)
+19. [Validation & sensitivity analysis (phase-2 experiment)](#19-validation--sensitivity-analysis-phase-2-experiment)
+20. [Model bias & fairness-aware selection (phase-2 experiment)](#20-model-bias--fairness-aware-selection-phase-2-experiment)
+21. [Training data (phase-2 experiment)](#21-training-data-phase-2-experiment)
 22. [Model registry, rollback, CI/CD & alerts (phase 2)](#22-model-registry-rollback-cicd--alerts-phase-2)
 23. [Cloud deployment & continuous deployment (phase 3)](#23-cloud-deployment--continuous-deployment-phase-3)
 
@@ -40,16 +43,89 @@ it, cleans it into reporting tables, checks it for anomalies and bias, and versi
 ## 1. Problem & overview
 
 NSH is a third-party administrator for self-funded employer health plans. Its reporting runs on dashboards over
-MongoDB, and the proposed replacement (an LLM-driven "Agentic Reporting Platform") must be built and tested
-**without access to real member data**. The vendor scoping plan lists a referentially consistent synthetic dataset
-as a P0 blocker that does not yet exist.
+MongoDB. The vendor scoping plan proposes a replacement: an LLM-driven Agentic Reporting Platform (ARP), which has to
+be built and tested **without access to real member data**. Its first blocker (P0) was a referentially consistent
+synthetic dataset. Phase 1 of this repo built that dataset, phase 2 trained a model on it, and the final phase built
+ARP itself.
 
-This pipeline delivers that dataset plus everything needed to trust it:
+### What ARP does
+
+1. **Ask.** A user types a question in the Streamlit app ([docs/app.md](docs/app.md)), for example "What was the
+   medical loss ratio by state for the first half of 2025?". The Ask API ([docs/api.md](docs/api.md)) maps the user to
+   a role (internal, broker or client) and a client scope on the server. It writes an audit line for every request
+   (never row values) and caches answers per role and scope.
+2. **Write SQL.** The text-to-SQL engine ([docs/nl2sql.md](docs/nl2sql.md)) picks the governed views the question
+   needs from the semantic layer ([docs/semantic_layer.md](docs/semantic_layer.md): 15 views, 71 metrics, 78 glossary
+   terms). It then asks an open-source LLM (Qwen2.5-Coder, served by Ollama) for one SQL `SELECT`, a clarifying
+   question, or a refusal.
+3. **Check.** Raj's guard ([docs/guardrails.md](docs/guardrails.md)) parses the SQL and allows only governed views. It
+   injects the user's tenant filter and a row cap, runs the query read-only with a timeout, and checks the result for
+   PHI and small cells. Writes, PHI and cross-tenant requests are refused, never repaired.
+4. **Report.** The app composes the answer into a report: the SQL, a table, charts chosen from the result's shape, a
+   summary written only from the computed numbers, and a trust panel that shows what ran and which checks passed.
+   Users can export the result to CSV or Excel. They can also save it as a recipe that re-runs the same SQL, and
+   schedule it by email (Firestore and Cloud Scheduler on GCP).
+
+**Denial risk is a product feature.** The swipe-denial classifier started as the phase-2 experiment
+([below](#phase-2-denial-model-experiment)). The registry's production version now scores every card swipe into the
+governed view `swipe_risk`, so users can ask risk questions in plain English ("which clients have the most high-risk
+swipes?"). Internal staff can also score a single swipe with `POST /predict`. Scores are never shown next to member
+names. Monitoring watches the model for drift, and a guarded loop retrains it and redeploys it only when the new
+model is better ([docs/scoring.md](docs/scoring.md), [docs/monitoring.md](docs/monitoring.md),
+[docs/retraining.md](docs/retraining.md)).
+
+**Where it runs today:**
+
+- **Locally.** `streamlit run src/nsh_pipeline/ui/app.py` starts the app with the API in-process.
+  `docker compose -f docker-compose.llm.yaml up` runs Ollama with the LLM next to the API.
+- **On GCP.** The Ask API runs on Cloud Run (`arp-api`, us-east1) with the production denial model baked into the
+  image, Firestore for saved reports, and an hourly scheduled-reports job. The LLM runs on its own private Cloud Run
+  service (`arp-llm`), CPU only, because the project has no GPU quota ([docs/deployment.md](docs/deployment.md),
+  decisions 164 and 187). Access is Cloud Run IAM for now; Identity-Aware Proxy is deferred (decision 174).
+- **The LLM is not fine-tuned yet.** The selected model is the base `qwen2.5-coder:1.5b` (`params.yaml → llm.model`).
+  Google denied the GPU quota, so fine-tuning runs on Northeastern's student GPU service, and the export is registered
+  once it is uploaded ([docs/finetuning.md](docs/finetuning.md), decision 187). The API's default engine is still
+  `golden` (`params.yaml → api.engine`): it answers the golden questions with their golden SQL, through the same guard
+  and roles, so the app, saved reports and deployment can be tested end to end. `api.engine: nl2sql` switches to the
+  LLM; on Cloud Run the LLM deploy does that with `switch_api` (decision 189).
+- **First LLM numbers.** The untuned 1.5B model answers 50% of the 40 validation questions correctly (execution
+  accuracy), with 80% valid SQL and a p95 latency of 3.4 s (`reports/finetune/selection.json`). That is below the
+  85% target, and the fine-tuned model must beat it. The CI eval gate and the fairness report still run on the
+  offline fake model, which checks the harness, not a model ([docs/llm_validation.md](docs/llm_validation.md),
+  [docs/llm_fairness.md](docs/llm_fairness.md)).
+
+### Scoping → final project
+
+What the vendor scoping plan proposed, and what is merged on `main` (decision 191).
+
+| Area | Scoping plan proposed | Built in the final phase | Same as planned? |
+|---|---|---|---|
+| Question → answer flow | Understand → plan → generate → validate → compute → visualize and narrate, orchestrated with LangGraph | A fixed Python pipeline: pick views → prompt → LLM → guard → execute → one repair → plan ([docs/nl2sql.md](docs/nl2sql.md)) | Same flow, simpler orchestration |
+| LLM | Claude on AWS Bedrock | An open-source Qwen2.5-Coder model in Ollama; every answer records the model's name and digest. No API key, and no data leaves the project. Selected: base `qwen2.5-coder:1.5b`; LoRA fine-tuning on Northeastern's student GPU service, because GCP denied the GPU quota (decisions 164 and 187) | Changed on purpose (the course requires an open-source LLM) |
+| Query language and database | MongoDB aggregation on MongoDB | One read-only SQL `SELECT` (DuckDB) over a warehouse built from the processed tables and versioned with DVC; the raw data keeps MongoDB's document shape | Changed on purpose |
+| Semantic layer | ~40 views, ~60 metrics, 74 glossary terms | 15 governed views, 71 metrics, 78 glossary terms in `semantic_layer/*.yaml`, tested against the database ([docs/semantic_layer.md](docs/semantic_layer.md)) | Built, with fewer views |
+| Evaluation set | Prompts with golden outputs, split 60/20/20 by domain and difficulty; adversarial prompts | 218 golden questions across 7 domains (risk included), 60/20/20; 30 adversarial prompts asked as several roles ([docs/llm_validation.md](docs/llm_validation.md)) | Same |
+| Safety | Validator: no writes, allow-list, tenant filter, PHI, caps | Raj's guard on every query, including saved-report re-runs. In the offline eval the adversarial set is refused 100%, and the guard earns it: the fake model writes the harmful SQL (decision 104) ([docs/guardrails.md](docs/guardrails.md)) | Same |
+| Accuracy targets | Execution ≥ 85%, plan ≥ 90%, pipeline success ≥ 98% | Eval runner and gate with those thresholds, in CI and nightly (`llm-ci.yml`). Untuned 1.5B baseline: 50% execution accuracy on validation (`reports/finetune/selection.json`) | Gate built; target not met yet |
+| Answer and report | Table, chart and narrative; ≥ 10 report types | Streamlit app on NSH's design concept: SQL, composed report, summary checked against the numbers, CSV/Excel export, trust panel; 12 report types, the MLR report first ([docs/app.md](docs/app.md)) | Same |
+| Saved and scheduled reports | Postgres; replaces the weekly KPI email | Saved reports keep their SQL and re-run through the guard; schedules are emailed. Firestore and Cloud Scheduler on GCP, JSON files locally | Same feature, Firestore instead of Postgres |
+| Answer cache | Redis | An in-process cache keyed by question, role, client scope, engine and data version ([docs/api.md](docs/api.md)) | Simpler |
+| Login, roles, audit | OIDC identity provider, server-side RBAC, audit log | Roles and client scope mapped on the server, audit line per request; Cloud Run IAM in front of the API. Identity-Aware Proxy is supported in code (`api.trust_iap_header`) but deferred (decision 174) | Partly: IAP deferred |
+| Hosting | AWS ECS or GCP Cloud Run | GCP Cloud Run: infrastructure as code, deploys with smoke tests and automatic rollback, scale to zero, a $50 budget alert ([docs/deployment.md](docs/deployment.md)). The LLM service `arp-llm` runs on CPU (no GPU quota); the app is not on Cloud Run yet | Same provider; CPU instead of GPU |
+| Monitoring and retraining | CI/CD with an eval gate, monitoring, cost tracking | GitHub Actions for lint, tests, eval, deploy, and daily monitor-and-retrain; Cloud Monitoring dashboard and alerts; runbooks ([docs/monitoring.md](docs/monitoring.md), [docs/runbooks.md](docs/runbooks.md)) | Same |
+| Model training | "ARP does not train a model" | LLM fine-tuning code (LoRA, MLflow tracking, selection against untuned baselines) and an LLM fairness gate ([docs/finetuning.md](docs/finetuning.md), [docs/llm_fairness.md](docs/llm_fairness.md)) | Extended on purpose (course change) |
+| Predictive risk scoring | Out of scope (future work) | The phase-2 denial model in the product: `swipe_risk` view, `/predict`, drift monitoring, guarded retraining ([docs/scoring.md](docs/scoring.md), [docs/retraining.md](docs/retraining.md)) | Pulled forward on purpose |
+| Portal | React portal (future work) | Not built; the Streamlit app instead | Future work, as scoped |
+| Synthetic data | Referentially consistent data at NSH's scale (~605 clients, 36 months, commissions) | Release `data-v2.0`: 36 months, commissions, `clientType`; `small` (60 clients) for CI and `full` (605 clients) ([section 2](#2-dataset)) | Same |
+
+### Data pipeline (milestone 1)
+
+Phase 1 built the dataset and everything needed to trust it. It still feeds every later stage:
 
 | Requirement | How this repo covers it |
 |---|---|
 | Data acquisition | Seeded generator publishes a versioned dataset as a GitHub Release asset; `download.py` fetches it, verifies SHA-256, and falls back to local generation offline |
-| Data preprocessing | Current-version extraction, money/date normalization, test-org exclusions, PHI minimization, 9 flat Parquet tables |
+| Data preprocessing | Current-version extraction, money/date normalization, test-org exclusions, PHI minimization, flat Parquet tables (10 with `data-v2.0`) |
 | Test modules | `pytest` unit, schema, contract and DAG tests for every module; GitHub Actions CI with an 80% coverage gate |
 | Airflow DAG | `nsh_data_pipeline` DAG in Docker Compose (Airflow 2.10.5, LocalExecutor, Postgres) |
 | Data versioning | `dvc.yaml` stages mirror the DAG; `dvc.lock` committed; `dvc_version` task in the DAG |
@@ -60,7 +136,8 @@ This pipeline delivers that dataset plus everything needed to trust it:
 | Pipeline flow optimization | Stats, anomalies and bias run in parallel; toggle with `NSH_PARALLEL_REPORTS` for a before/after Gantt |
 | Code structure | scikit-learn-style `src/` package, `tests/` mirrors `src/`, `pyproject.toml`, ruff |
 
-**Scope.** This milestone is only the data pipeline: no LLM, agent or dashboard UI.
+**Phases.** Sections 2–16 cover the phase-1 data pipeline. Sections 18–22 cover the phase-2 denial-model experiment.
+Section 23 and the docs linked above cover the final phase.
 
 ---
 
@@ -70,35 +147,39 @@ This pipeline delivers that dataset plus everything needed to trust it:
 
 | | |
 |---|---|
-| Source | Generated by `src/nsh_pipeline/generate/` following the NSH data contract (`01-data-contract-package.md`) |
-| Published copy | GitHub Release [`data-v1.0`](https://github.com/jaira26/nsh-data-pipeline/releases/tag/data-v1.0), `nsh-raw-small-v1.0.tar.gz` |
-| Checksum | SHA-256 `e6871efbf48dd262990f4dbd417ee992a033d0aef0afab62fdea0fb8670fc69f` (in `params.yaml → dataset`) |
+| Source | Generated by `src/nsh_pipeline/generate/` (generator 2.0) following the NSH data contract (`01-data-contract-package.md`) |
+| Published copy | GitHub Release [`data-v2.0`](https://github.com/jaira26/nsh-data-pipeline/releases/tag/data-v2.0): `nsh-raw-small-v2.0.tar.gz` (used by `params.yaml` and CI) and `nsh-raw-full-v2.0.tar.gz` |
+| Checksum | SHA-256 `11cabcaac4433f9b6785edc46be14dc828c8aa588db48b9d8dc2e8a0b5c4b3f2` for the small archive (in `params.yaml → dataset`) |
 | Seed / as-of date | `seed: 42`, `reference_date: 2025-06-15` (no "today" anywhere, so runs are reproducible) |
-| Scales | `small` (default; 60 clients, CI and grading) and `full` (605 clients, the real book size) |
+| History | 36 months, 2022-07-01 → 2025-06-15 (`params.yaml → history_months: 36`); no claim is created or closed after the as-of date |
+| Scales | `small` (default; 60 clients, CI and grading) and `full` (605 clients, the real book size), each plus the 2 non-client orgs |
+| New in v2.0 | A `commissions` collection (carrier commission, broker fees, retro adjustments) and `employer.clientType` (Self-Funded / Level-Funded / Fully Insured) |
+| Earlier releases | `data-v1.0` (phase 1: Jan 1 → as-of date, random denials) and `data-v1.1` (phase 2: denials driven by documented causes, section 21). Leaving `history_months` unset still reproduces `data-v1.1` byte for byte |
 | Format | JSON Lines, one file per MongoDB collection, field names exactly as the contract (misspellings included) |
 | PHI | All fake (Faker), but SSN, DOB, names and addresses are still treated as sensitive: masked or dropped in preprocessing, and `assert_no_phi` blocks any leak |
 | Determinism | Same seed → byte-identical files (tested) |
 
-### Collections (`data/raw/`, `small` scale)
+### Collections (`data/raw/`, `small` scale, `data-v2.0`)
 
 | File | One record is | Rows |
 |---|---|---|
 | `applications.jsonl` | a client employer (+ the 2 non-client orgs NS Demo and NSAI) | 62 |
 | `people.jsonl` | a member, with `Names[]` / `Employment[]` / `Benefits[]` history arrays | 1,377 |
-| `debit_card_status.jsonl` | a WEX card record (several per member) | 1,714 |
-| `wex_claims.jsonl` | a debit-card swipe | 4,845 |
-| `tickets.jsonl` | a support / substantiation ticket | 183 |
-| `claims.jsonl` | a manual reimbursement claim | 83 |
-| `bills.jsonl` | a client's monthly invoice | 372 |
-| `reserves.jsonl` | a client's monthly claims-fund balance | 372 |
-| `nse_transaction_daily_logs.jsonl` | a ledger transaction (integer cents) | 4,435 |
-| `manifest.json` | seed, scale, row count and SHA-256 per file, injected-issue answer key | 1 |
+| `debit_card_status.jsonl` | a WEX card record (several per member) | 1,712 |
+| `wex_claims.jsonl` | a debit-card swipe | 16,584 |
+| `tickets.jsonl` | a support / substantiation ticket | 744 |
+| `claims.jsonl` | a manual reimbursement claim | 241 |
+| `bills.jsonl` | a client's monthly invoice | 1,914 |
+| `reserves.jsonl` | a client's monthly claims-fund balance | 1,914 |
+| `nse_transaction_daily_logs.jsonl` | a ledger transaction (integer cents) | 14,596 |
+| `commissions.jsonl` | a commission line per bill and medical plan: carrier commission (AR), broker fee (AP) or a retro adjustment | 6,947 |
+| `manifest.json` | seed, scale, history months, row count and SHA-256 per file, injected-issue answer key | 1 |
 
 **Contract quirks reproduced on purpose:** money in three units (cents, numeric strings like `"1,250.75"`, plain
 dollars); `M/D/YYYY`, `YYYY-MM` and ISO dates; history arrays with `Deleted` / `Active` flags; string `_id` on swipes;
 misspelled fields `needsSubstantion` and `pariticpant_status`; mixed status casing; the two non-client orgs.
 
-Full details: [docs/data_acquisition.md](docs/data_acquisition.md).
+Full details, including the full-scale row counts: [docs/data_acquisition.md](docs/data_acquisition.md).
 
 ---
 
@@ -106,7 +187,7 @@ Full details: [docs/data_acquisition.md](docs/data_acquisition.md).
 
 ```
  params.yaml ──► acquire_data ─► validate_raw ─► preprocess ─► validate_processed ─► build_features ─┬─► stats ─────┬─► dvc_version ─► run_summary
- (seed, scale,   download +       manifest +      9 Parquet      strict pandera                       ├─► anomalies ─┤    dvc commit      reports/
+ (seed, scale,   download +       manifest +      10 Parquet     strict pandera                       ├─► anomalies ─┤    dvc commit      reports/
   thresholds)    SHA-256 check    raw schemas     tables         schemas                              └─► bias ──────┘    (+ dvc push)    run_summary.json
                  (fallback:                                                                             parallel
                   generate)
@@ -118,8 +199,8 @@ Full details: [docs/data_acquisition.md](docs/data_acquisition.md).
 |---|---|---|
 | `acquire_data` | Download the release archive, verify SHA-256, extract safely, verify every file against the manifest; generate from the seed if offline | `acquire.download.acquire_data` |
 | `validate_raw` | Every raw file exists and matches the manifest; light raw schemas | `validation.run --step raw` |
-| `preprocess` | Clean and flatten into 9 Parquet tables; row counts to XCom | `preprocess.run.run_preprocess` |
-| `validate_processed` | Strict pandera schemas on the 9 tables (fail → stop + alert) | `validation.run --step schema` |
+| `preprocess` | Clean and flatten into 10 Parquet tables (9 before `data-v2.0`); row counts to XCom | `preprocess.run.run_preprocess` |
+| `validate_processed` | Strict pandera schemas on the 10 tables (fail → stop + alert) | `validation.run --step schema` |
 | `build_features` | Reporting tables into `data/features/` (see [limitations](#15-known-limitations)) | `features.run` |
 | `stats` | Per-table statistics JSON and drift vs baseline | `validation.run --step stats` |
 | `anomalies` | 11 hazard checks; critical findings fail the task and alert | `validation.run --step anomalies` |
@@ -276,8 +357,9 @@ python -m nsh_pipeline.preprocess.run --raw-dir data/raw --out-dir data/processe
 | SSN, DOB, addresses | `privacy.py`: masked SSN, age band, raw PHI dropped, `assert_no_phi` before writing |
 | Member join key `nswid` | `utils/keys.py`: one `make_nswid` shared by generator and preprocessing |
 
-**Output: 9 Parquet tables** in `data/processed/`: `clients`, `members`, `member_benefits`, `swipes`, `claims`,
-`tickets`, `bill_lines`, `reserves`, `ledger`. Conventions: snake_case columns, money in `*_usd` float dollars, UTC
+**Output: 10 Parquet tables** in `data/processed/`: `clients`, `members`, `member_benefits`, `swipes`, `claims`,
+`tickets`, `bill_lines`, `reserves`, `ledger`, and `commissions` (from `data-v2.0`; v1.x data has no commissions, so
+there are 9). Conventions: snake_case columns, money in `*_usd` float dollars, UTC
 timestamps, string IDs, no raw SSN / full DOB / address. Derived fields: group-size bucket, 4-bucket employee status,
 ticket `sla_breached` (40-hour SLA).
 
@@ -378,8 +460,12 @@ warning and the pipeline carries on, so graders are never blocked.
 
 ### Evidence: every injected issue is caught
 
+The evidence below was produced in phase 1 on `data-v1.0`.
+
 **Clean data:** raw passed, 9/9 processed tables passed, **0 critical**, 1 warning check (`future_dates` on 5 claims,
 a known generator edge case where claims serviced just before the as-of date are created after it), drift `ok`.
+On `data-v2.0` the clean run has **no warnings at all**, because generator 2.0 respects the as-of date
+(`reports/anomalies.json`).
 
 **Injected data** (`params.injected.yaml`), compared automatically against the generator's answer key in
 `reports/injection_detection.json`:
@@ -456,12 +542,13 @@ and never fails the pipeline: bias is a finding to explain, not a broken run.
 
 | Data | Result |
 |---|---|
-| Clean | No slice flagged; no reweighing needed ([report](docs/bias/clean/bias_report.md)) |
-| Injected | Only **state = CA** flagged: **30.1% denied vs 5.3%** elsewhere, matching the planted `denial_skew`; reweighing closes the 27.6-pt gap ([report](docs/bias/injected/bias_report.md)) |
+| Clean, `data-v2.0` (current) | No slice flagged across 16,431 swipes (9.3% denied); `is_vip = True` is too small to judge (29 swipes) ([report](reports/bias_report.md)) |
+| Clean, `data-v1.0` (phase 1) | No slice flagged; no reweighing needed ([report](docs/bias/clean/bias_report.md)) |
+| Injected, `data-v1.0` (phase 1) | Only **state = CA** flagged: **30.1% denied vs 5.3%** elsewhere, matching the planted `denial_skew`; reweighing closes the 27.6-pt gap ([report](docs/bias/injected/bias_report.md)) |
 
 ![Denial rate by state, injected data](docs/bias/injected/bias/denial_rate_by_state.png)
 
-**Robustness:** across 30 seeds the planted state was found 30/30 times with no other unexplained flag; clean data
+**Robustness (`data-v1.0`):** across 30 seeds the planted state was found 30/30 times with no other unexplained flag; clean data
 gave 1 chance flag in 30 runs.
 
 **Interpretation & limits:** on clean data, slices are balanced by construction because the generator draws outcomes
@@ -557,14 +644,13 @@ Full list: [docs/decisions.md](docs/decisions.md).
 
 ## 15. Known limitations
 
-- **Feature tables:** the `build_features` task and `dvc.yaml` stage are wired to `nsh_pipeline.features.run`, but
-  until that module is merged the task logs "not merged yet" and succeeds. The four planned tables are
-  `book_of_business`, `pmpm_monthly`, `substantiation_rate` and `claims_aging` (plan §6.3); feature schemas are
-  written but not yet exercised on real feature tables.
-- `clients.client_type` is always null because the generator does not emit `clientType`, so client type is not a
-  bias slice.
-- 5 claims at the end of the window are created after the as-of date (generator edge case). Validation flags them
-  correctly as a `future_dates` warning.
+- **Feature tables:** the Airflow `build_features` task still points at `nsh_pipeline.features.run`, which was never
+  merged, so the task logs "not merged yet" and succeeds (the `dvc.yaml` stage is commented out). The four planned
+  tables (`book_of_business`, `pmpm_monthly`, `substantiation_rate`, `claims_aging`; plan §6.3) are built instead as
+  governed views in the DuckDB warehouse ([docs/semantic_layer.md](docs/semantic_layer.md)). The feature schemas are
+  written but not exercised on Parquet feature tables.
+- `clients.client_type` is filled from `data-v2.0` on (Self-Funded / Level-Funded / Fully Insured), but it is not a
+  bias slice yet: `params.yaml → bias.slices` still leaves it out.
 - The default DVC remote is the team's storage; use `dvc repro` or set your own remote (section 8).
 - All data is synthetic. Bias findings describe the generator, not real NSH members.
 
@@ -594,17 +680,45 @@ Full list: [docs/decisions.md](docs/decisions.md).
 | Data generation & acquisition | Jairaghavendra Sridhar ([@jaira26](https://github.com/jaira26)) | `generate/`, `acquire/`, dataset release, test fixture |
 | Preprocessing | Jairaghavendra Sridhar ([@jaira26](https://github.com/jaira26)) | `preprocess/` |
 | Training data (phase 2) | Jairaghavendra Sridhar ([@jaira26](https://github.com/jaira26)) | `modeling/{dataset,features,split,build}.py`, release `data-v1.1`, `denial_model`, training sample fixture |
+| Data, warehouse & semantic layer (final phase) | Jairaghavendra Sridhar ([@jaira26](https://github.com/jaira26)) | Generator 2.0 and release `data-v2.0` (36 months, commissions, `clientType`), `semantic/` (DuckDB warehouse, golden answers, fine-tuning pairs), `semantic_layer/` (governed views incl. `swipe_risk`, glossary), `evals/golden_source.yaml` (218 golden questions), `stream/` (monthly data feed) |
 | Validation, statistics, anomalies & alerts | Raj Mehta ([@rtm2191](https://github.com/rtm2191)) | `validation/`, `utils/alerts.py` |
 | Model validation & sensitivity analysis (phase 2) | Raj Mehta ([@rtm2191](https://github.com/rtm2191)) | `modeling/{evaluate,sensitivity,validation_plots}.py`, validation gate, SHAP, hyperparameter sensitivity |
+| Guardrails, LLM validation & monitoring (final phase) | Raj Mehta ([@rtm2191](https://github.com/rtm2191)) | `guard/` (SQL validator, tenant filter, PHI and result checks), `evals/` (eval runner, gate, sensitivity, `adversarial.jsonl`), `monitoring/` (LLM and denial-model drift, `decision.json`) |
 | Orchestration, versioning & infrastructure | Kalpan Shah ([@Kalpan1104](https://github.com/Kalpan1104)) | `dags/`, Docker, `dvc.yaml`, `orchestration/` |
 | Model training, tuning, selection & MLflow (phase 2) | Kalpan Shah ([@Kalpan1104](https://github.com/Kalpan1104)) | `modeling/{candidates,tune,train,select,tracking,artifacts,charts}.py`, MLflow server |
+| Text-to-SQL engine, fine-tuning, scoring & retraining (final phase) | Kalpan Shah ([@Kalpan1104](https://github.com/Kalpan1104)) | `nl2sql/` (engine, prompt, trace), `finetune/` (LoRA fine-tuning, selection, export; LLM choice), `scoring/` (`swipe_risk` scores), `retraining/` (denial-model loop), DVC rerun on `data-v2.0` |
 | Testing framework, bias & documentation | Het Prajapati ([@Het415](https://github.com/Het415)), Hiral Hitesh Rana ([@HiralR2931](https://github.com/HiralR2931)) | `tests/` setup, CI, `bias/`, README, `docs/` |
 | Model bias, mitigation & fairness-aware selection (phase 2) | Het Prajapati ([@Het415](https://github.com/Het415)) | `modeling/{fairness,fairness_metrics,fairness_mitigation,fairness_report}.py`, `model_bias` stage, `bias.json` |
+| Ask API, reporting app & LLM fairness (final phase) | Het Prajapati ([@Het415](https://github.com/Het415)) | `api/` (`/ask`, `/predict`, `/reports`, `/feedback`, `/catalog`, `/metrics`, audit log, cache), `ui/` and `.streamlit/` (Streamlit app on NSH's design concept, saved and scheduled reports), `fairness/` (`llm_fairness` stage), README |
 | Model registry, rollback, CI/CD, Docker & alerts (phase 2) | Hiral Hitesh Rana ([@HiralR2931](https://github.com/HiralR2931)) | `registry/`, `register` stage, `Dockerfile.train`, `.github/workflows/train.yml`, GCP Artifact Registry |
+| Cloud deployment, CD, observability & workflows (phase 3 and final phase) | Hiral Hitesh Rana ([@HiralR2931](https://github.com/HiralR2931)) | `deploy/` and `src/nsh_pipeline/deploy/` (Cloud Run, IaC, smoke tests, rollback), `Dockerfile.serve`, `Dockerfile.llm` (`arp-llm`), `docker-compose.llm.yaml`, `.github/workflows/{deploy,llm-ci,llm-deploy,finetune,monitor-and-retrain}.yml`, `registry/llm.py` (LLM registry), `retraining/llm_guards.py`, Firestore, scheduled-reports job, Vertex AI setup, dashboard and alerts, runbooks |
 
 ---
 
-## 18. Model training, tuning & selection (phase 2)
+## Phase 2: denial-model experiment
+
+Phase 2 of the course asked for model development. The scoping plan has no model to train ("ARP does not train a
+model"; predictive scoring is future work), so phase 2 was an **experiment**: can we predict whether a debit-card
+swipe will be denied? Sections 18–22 record that experiment as it ran on release `data-v1.1` (Jan–Jun 2025, small
+scale): training data, training and selection, validation, bias, and the registry. ARP's main model is the
+text-to-SQL LLM (section 1).
+
+The experiment's pipeline was solid, so the final phase pulled the model forward from future work into the product
+as the denial-risk feature:
+
+| | Phase-2 experiment (sections 18–22) | Product feature (final phase) |
+|---|---|---|
+| Data | `data-v1.1`, 2025 only: train Jan–Apr, validation May, test June 1–15 | `data-v2.0`, 36 months: train Jul 2022 – Feb 2025, validation Mar 2025, test Apr 1 – Jun 15 2025 ([docs/training_data.md](docs/training_data.md)) |
+| Selected model | Logistic regression, reweighed on `state` after the bias audit; test PR-AUC 0.325 | Logistic regression in the latest `data-v2.0` run (`reports/model/bias.json`), no slice flagged so no mitigation; test PR-AUC 0.246 (2.4× chance, the 10.0% denial rate), ROC-AUC 0.72, recall 0.56 at threshold 0.549 |
+| Where it goes | `models/best`, the reports, and the registry (section 22) | The registry's production version scores every swipe into `swipe_risk` ([docs/scoring.md](docs/scoring.md)), serves `/predict` for internal staff ([docs/api.md](docs/api.md)), and is baked into the Cloud Run image ([docs/deployment.md](docs/deployment.md)) |
+| Kept current by | Re-running `dvc repro` by hand | Monthly drift and decay monitoring ([docs/monitoring.md](docs/monitoring.md)) → guarded retraining, promoted only if better → re-score and redeploy ([docs/retraining.md](docs/retraining.md)) |
+
+Every `dvc repro` regenerates the charts under `reports/model/`, so since the data-v2.0 rerun
+([#49](https://github.com/jaira26/nsh-data-pipeline/pull/49)) they show the product model. The tables in
+sections 18–21 are the `data-v1.1` experiment. The clean-data bias charts from the experiment are kept in
+`docs/model_bias/clean/` (decision 190).
+
+## 18. Model training, tuning & selection (phase-2 experiment)
 
 Owner: Kalpan Shah · Guidelines §2.2, §3, §4, §8.3 · Details: [docs/model_training.md](docs/model_training.md)
 
@@ -656,6 +770,8 @@ Random guessing scores a PR-AUC equal to the denial rate (0.131), so every model
 decision threshold is set in the validation step. The three families are close: the signal in the
 synthetic data is mostly linear, so the simplest model wins on validation.
 
+The three charts below are regenerated by `dvc repro train` and now show the `data-v2.0` run, not the table above.
+
 ![Model comparison](reports/model/training/model_comparison.png)
 
 ![Confusion matrices](reports/model/training/confusion_matrices.png)
@@ -698,7 +814,7 @@ scores = model.predict_proba(load_split("test")[FEATURE_COLUMNS])[:, 1]
 Tests: `pytest tests/modeling` (offline, on the sample fixture). Modelling decisions: rows 27–34 in
 [docs/decisions.md](docs/decisions.md).
 
-## 19. Validation & sensitivity analysis (phase 2)
+## 19. Validation & sensitivity analysis (phase-2 experiment)
 
 Owner: Raj Mehta · Guidelines §2.3, §5, §7.2, §8.4 · Details: [docs/model_validation.md](docs/model_validation.md)
 
@@ -740,7 +856,7 @@ strength dominates tuning in all three model families (`C`, `min_samples_leaf`, 
 Tests: `pytest tests/modeling/test_evaluate.py tests/modeling/test_sensitivity.py` (offline, synthetic fixtures,
 throwaway MLflow store). Decisions: rows 35–40 in [docs/decisions.md](docs/decisions.md).
 
-## 20. Model bias & fairness-aware selection (phase 2)
+## 20. Model bias & fairness-aware selection (phase-2 experiment)
 
 Owner: Het Prajapati · Guidelines §2.4–2.5, §6, §8.5–8.6 · Details: [docs/model_bias.md](docs/model_bias.md)
 
@@ -755,23 +871,26 @@ the **final model is the best validation PR-AUC candidate that passes the gate o
 dvc repro model_bias     # or: python -m nsh_pipeline.modeling.fairness --params params.yaml --data-dir data/training --models-dir models --out-dir reports/model
 ```
 
-### Results (data-v1.1, small scale)
+### Results (small scale)
 
 | Data | Flagged | Mitigation | Selected | Test PR-AUC | Test gate |
 |---|---|---|---|---|---|
-| Clean | training's pick, `logistic_regression`: **Washington FPR 63% vs 33%** overall (a state effect learned from few clients; the data has none) | reweighing on `state` | `logistic_regression_reweighed` | 0.325 (was 0.351) | passed |
-| Injected `denial_skew` | **all 3 candidates on California** (FPR 85–99% vs 15–26%) and Oregon recall | reweighing on `state` | `random_forest_reweighed` | 0.289 (was 0.357) | passed |
+| Clean, `data-v1.1` | training's pick, `logistic_regression`: **Washington FPR 63% vs 33%** overall (a state effect learned from few clients; the data has none) | reweighing on `state` | `logistic_regression_reweighed` | 0.325 (was 0.351) | passed |
+| Injected `denial_skew`, `data-v1.1` | **all 3 candidates on California** (FPR 85–99% vs 15–26%) and Oregon recall | reweighing on `state` | `random_forest_reweighed` | 0.289 (was 0.357) | passed |
+| Clean, `data-v2.0` (the product model) | none | not needed | `logistic_regression` | 0.246 | passed |
 
 The planted skew is caught by every candidate and removed by reweighing; the price is ranking quality (PR-AUC) and,
 on injected data, a higher false-positive rate for everyone. Trade-offs, the 20-point calibration and the full
 tables are in [docs/model_bias.md](docs/model_bias.md); the injected-data report is in
 [docs/model_bias/injected/](docs/model_bias/injected/bias_report.md).
 
-![Fairness against performance](reports/model/bias/fairness_vs_performance.png)
+The charts are from the `data-v1.1` experiment; `reports/model/bias/` holds the current `data-v2.0` ones.
 
-![Selected model by state: selection rate, FPR, recall and precision per group](reports/model/bias/slices_state.png)
+![Fairness against performance](docs/model_bias/clean/fairness_vs_performance.png)
 
-![Logistic regression by state, before and after reweighing](reports/model/bias/mitigation_logistic_regression_reweighed.png)
+![Selected model by state: selection rate, FPR, recall and precision per group](docs/model_bias/clean/slices_state.png)
+
+![Logistic regression by state, before and after reweighing](docs/model_bias/clean/mitigation_logistic_regression_reweighed.png)
 
 ![Planted skew: random forest by state, before and after reweighing](docs/model_bias/injected/mitigation_random_forest_reweighed.png)
 
@@ -799,7 +918,7 @@ tests/modeling/test_fairness.py tests/modeling/test_fairness_metrics.py`. Decisi
 
 ---
 
-## 21. Training data (phase 2)
+## 21. Training data (phase-2 experiment)
 
 Owner: Jairaghavendra Sridhar · Guidelines §2.1, §8.2 · Details: [docs/training_data.md](docs/training_data.md)
 
@@ -811,6 +930,8 @@ swipe, label `denied` (1 = Denied, 0 = Approved or Partial; Pended swipes have n
 dvc repro build_training_set     # acquire → preprocess → build_training_set
 # or: python -m nsh_pipeline.modeling.build --processed-dir data/processed --raw-dir data/raw --params params.yaml
 ```
+
+Splits of the `data-v1.1` experiment (the `data-v2.0` splits are in [docs/training_data.md](docs/training_data.md)):
 
 | Split | Dates | Rows | Denied |
 |---|---|---|---|

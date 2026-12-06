@@ -14,7 +14,7 @@ Decisions 175–186.
 
 ```bash
 dvc repro llm_fairness                                   # = python -m nsh_pipeline.fairness.run --params params.yaml
-python -m nsh_pipeline.fairness.run --model nl2sql       # Kalpan's engine on llm.model (qwen2.5-coder:7b today)
+python -m nsh_pipeline.fairness.run --model nl2sql       # Kalpan's engine on llm.model (qwen2.5-coder:1.5b today)
 python -m nsh_pipeline.fairness.run --results reports/evals/test/results.jsonl   # reuse the eval runner's answers
 python -m nsh_pipeline.fairness.run --plant domain=claims --no-fail --out-dir /tmp/f   # rehearse a weak slice
 ```
