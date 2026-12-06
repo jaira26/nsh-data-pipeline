@@ -1,12 +1,12 @@
 {
   "table": "ledger",
-  "row_count": 4256,
+  "row_count": 14459,
   "columns": {
     "txn_id": {
       "kind": "text",
       "null_count": 0,
       "null_rate": 0.0,
-      "distinct": 4256
+      "distinct": 14459
     },
     "client_id": {
       "kind": "text",
@@ -18,7 +18,7 @@
       "kind": "text",
       "null_count": 0,
       "null_rate": 0.0,
-      "distinct": 1178
+      "distinct": 1145
     },
     "source": {
       "kind": "text",
@@ -28,13 +28,13 @@
       "top": [
         {
           "value": "wex",
-          "count": 4207,
-          "share": 0.988487
+          "count": 14290,
+          "share": 0.988312
         },
         {
           "value": "manual",
-          "count": 49,
-          "share": 0.011513
+          "count": 169,
+          "share": 0.011688
         }
       ],
       "top_complete": true
@@ -43,17 +43,17 @@
       "kind": "number",
       "null_count": 0,
       "null_rate": 0.0,
-      "min": 2.88,
-      "max": 1868.93,
-      "mean": 120.067937,
-      "std": 151.83489,
-      "median": 71.04
+      "min": 2.5,
+      "max": 2458.78,
+      "mean": 116.239878,
+      "std": 151.758291,
+      "median": 69.29
     },
     "effective_date": {
       "kind": "datetime",
       "null_count": 0,
       "null_rate": 0.0,
-      "min": "2025-01-03T00:00:00+00:00",
+      "min": "2022-07-03T00:00:00+00:00",
       "max": "2025-06-17T00:00:00+00:00"
     },
     "status": {
@@ -64,7 +64,7 @@
       "top": [
         {
           "value": "processed",
-          "count": 4256,
+          "count": 14459,
           "share": 1.0
         }
       ],

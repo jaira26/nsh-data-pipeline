@@ -2,6 +2,11 @@
 
     python -m nsh_pipeline.semantic.warehouse --processed-dir data/processed --params params.yaml
     python -m nsh_pipeline.semantic.warehouse ... --through 2025-04     # data up to the end of April 2025
+    python -m nsh_pipeline.semantic.warehouse ... --scoring data/scoring/swipe_risk.parquet
+
+Denial-model scores (Kalpan's scoring.run -> data/scoring/swipe_risk.parquet, threshold in swipe_risk.json)
+load into base.swipe_risk and the governed view swipe_risk. Without the file the table is empty, so the view
+and the semantic layer are the same with or without a production model.
 
 Layout of the DuckDB file:
     base.*   the processed tables, loaded as-is (dates as DATE). Never queried by the LLM.
@@ -41,6 +46,12 @@ OPTIONAL_TABLES = {
         carrier VARCHAR, benefit_type VARCHAR, direction VARCHAR, calculated_by VARCHAR, rate_type VARCHAR,
         rate DOUBLE, amount_usd DOUBLE, enrollment_count BIGINT, carrier_premium_usd DOUBLE, is_adjustment BOOLEAN""",
 }
+
+# Denial-model scores (scoring.run's contract plus the threshold from swipe_risk.json).
+SCORING_FILE = Path("data/scoring/swipe_risk.parquet")
+SCORING_LAYOUT = """
+    swipe_id VARCHAR, risk_score DOUBLE, risk_flag BOOLEAN, model_version VARCHAR, scored_at TIMESTAMP,
+    threshold DOUBLE"""
 
 # Date columns per table (timezone-aware in Parquet -> plain DATE in the warehouse).
 DATE_COLUMNS = {
@@ -131,6 +142,17 @@ def governed_view_sql(as_of: date) -> dict[str, str]:
                    direction, calculated_by, rate_type, rate, amount_usd, CAST(enrollment_count AS BIGINT)
                    AS enrollment_count, carrier_premium_usd, is_adjustment
             FROM base.commissions WHERE client_id IN ({ACTIVE_CLIENTS})""",
+        # --- the denial model in the product: one row per scored swipe (no member_id: risk is never shown
+        #     next to a member) ---
+        "swipe_risk": f"""
+            SELECT r.swipe_id, s.client_id, s.service_date,
+                   CAST(date_trunc('month', s.service_date) AS DATE) AS service_month,
+                   s.service_category, s.amount_usd, s.is_debit_card, s.needs_substantiation,
+                   s.status AS actual_status,
+                   r.risk_score AS denial_probability, r.risk_flag AS predicted_denied, r.threshold,
+                   r.model_version, r.scored_at
+            FROM base.swipe_risk r JOIN base.swipes s USING (swipe_id)
+            WHERE s.client_id IN ({ACTIVE_CLIENTS})""",
         # --- derived governed views (the phase-1 feature tables that were never merged) ---
         "book_of_business": """
             SELECT c.client_id, c.name AS client_name, c.state, c.group_size_bucket, c.status AS client_status,
@@ -208,8 +230,31 @@ def load_table(processed_dir, name: str, cutoff: date | None = None) -> pd.DataF
     return df
 
 
+def load_scoring(path) -> pd.DataFrame | None:
+    """swipe_risk.parquet with the threshold from the swipe_risk.json next to it; None when there is no file."""
+    path = Path(path)
+    if not path.exists():
+        return None
+    df = pd.read_parquet(path)
+    summary = path.with_suffix(".json")
+    threshold = json.loads(summary.read_text(encoding="utf-8")).get("threshold") if summary.exists() else None
+    df["threshold"] = float(threshold) if threshold is not None else float("nan")
+    df["scored_at"] = pd.to_datetime(df["scored_at"], utc=True).dt.tz_localize(None)
+    df["swipe_id"] = df["swipe_id"].astype(str)
+    return df[["swipe_id", "risk_score", "risk_flag", "model_version", "scored_at", "threshold"]]
+
+
+def _scoring_info(scores: pd.DataFrame | None) -> dict | None:
+    if scores is None or scores.empty:
+        return None
+    threshold = scores["threshold"].iloc[0]
+    return {"model_version": str(scores["model_version"].iloc[0]),
+            "threshold": None if pd.isna(threshold) else float(threshold),
+            "scored_at": scores["scored_at"].iloc[0].isoformat(), "rows": len(scores)}
+
+
 def build_warehouse(processed_dir, out_path=DEFAULT_PATH, *, reference_date: date, through: str | None = None,
-                    source: dict | None = None) -> dict:
+                    source: dict | None = None, scoring_path=None) -> dict:
     """Build the DuckDB warehouse; return build_info (also stored in meta.build_info)."""
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -235,6 +280,15 @@ def build_warehouse(processed_dir, out_path=DEFAULT_PATH, *, reference_date: dat
             con.execute(f"CREATE TABLE base.{name} AS {select}")
             con.unregister("_frame")
             rows[f"base.{name}"] = len(df)
+        scores = load_scoring(scoring_path) if scoring_path else None
+        if scores is None:
+            con.execute(f"CREATE TABLE base.swipe_risk ({SCORING_LAYOUT})")
+        else:
+            con.register("_frame", scores)
+            con.execute("CREATE TABLE base.swipe_risk AS SELECT * REPLACE (CAST(threshold AS DOUBLE) AS threshold) "
+                        "FROM _frame")
+            con.unregister("_frame")
+        rows["base.swipe_risk"] = 0 if scores is None else len(scores)
         for view, sql in governed_view_sql(as_of).items():
             con.execute(f"CREATE VIEW main.{view} AS {sql}")
             rows[view] = con.execute(f"SELECT COUNT(*) FROM main.{view}").fetchone()[0]
@@ -246,6 +300,7 @@ def build_warehouse(processed_dir, out_path=DEFAULT_PATH, *, reference_date: dat
             "last_month": months[1].isoformat() if months[1] else None,
             "governed_views": list(GOVERNED_VIEWS),
             "row_counts": rows,
+            "scoring": _scoring_info(scores),
             "source": source or {},
         }
         con.execute("CREATE TABLE meta.build_info (key VARCHAR, value VARCHAR)")
@@ -276,14 +331,21 @@ def main(argv=None) -> dict:
     parser.add_argument("--params", default="params.yaml")
     parser.add_argument("--out", default=None, help="default: params.yaml warehouse.path")
     parser.add_argument("--through", default=None, help="last month to include, YYYY-MM (default: all data)")
+    parser.add_argument("--scoring", default=None,
+                        help="swipe_risk.parquet (default: params.yaml scoring.out_dir/file; missing -> empty view)")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     params = load_params(args.params)
     out = args.out or params.get("warehouse", {}).get("path", DEFAULT_PATH)
     source = {key: params.get(key) for key in ("seed", "scale", "reference_date")}
     source["release_url"] = (params.get("dataset") or {}).get("url")
+    scoring = params.get("scoring") or {}
+    scoring_path = args.scoring or (Path(scoring["out_dir"]) / scoring.get("file", SCORING_FILE.name)
+                                    if scoring.get("out_dir") else SCORING_FILE)
+    if not Path(scoring_path).exists():
+        logger.warning("No denial-model scores at %s: swipe_risk is empty (run `dvc repro scoring`)", scoring_path)
     info = build_warehouse(args.processed_dir, out, reference_date=date.fromisoformat(params["reference_date"]),
-                           through=args.through, source=source)
+                           through=args.through, source=source, scoring_path=scoring_path)
     print(json.dumps({k: info[k] for k in ("as_of_date", "first_month", "last_month", "row_counts")}, indent=2))
     return info
 

@@ -1,0 +1,73 @@
+{
+  "status": "ok",
+  "period": "2025-05",
+  "scenario": "data_shift",
+  "model_version": "v20261114-153617-2f68d25",
+  "decision_type": "full",
+  "data_drift": {
+    "psi": {
+      "amount_usd": 0.41,
+      "plan_deductible": 0.01,
+      "tenure_days": 0.02,
+      "prior_denials_90d": 0.03,
+      "service_month": 7.9
+    },
+    "ks": {
+      "amount_usd": {
+        "statistic": 0.27,
+        "p_value": 1e-12
+      },
+      "plan_deductible": {
+        "statistic": 0.02,
+        "p_value": 0.71
+      }
+    },
+    "categorical": {
+      "service_category": {
+        "chi2_p_value": 1e-20,
+        "js_distance": 0.19
+      },
+      "state": {
+        "chi2_p_value": 0.64,
+        "js_distance": 0.01
+      }
+    },
+    "drifted_features": [
+      "amount_usd",
+      "service_category"
+    ],
+    "share_drifted": 0.1818,
+    "evidently_report": "reports/monitoring/scenarios/data_shift/denial/2025-05/evidently_data_drift.html",
+    "n_features": 11,
+    "not_counted": [
+      "service_month"
+    ],
+    "why": {
+      "amount_usd": "PSI 0.41",
+      "service_category": "JS 0.19"
+    },
+    "reference_rows": 6832,
+    "current_rows": 905
+  },
+  "performance": {
+    "pr_auc": 0.14,
+    "recall": 0.31,
+    "precision": 0.19,
+    "f1": 0.24,
+    "labels_available": 1840,
+    "baseline_pr_auc": 0.24,
+    "threshold": 0.18,
+    "positive_rate": 0.11,
+    "as_of": "2025-05-31",
+    "window": [
+      "2025-04",
+      "2025-05"
+    ]
+  },
+  "retrain": true,
+  "reasons": [
+    "PR-AUC fell 0.10 (from 0.24 on the production model's test split to 0.14), more than 0.05.",
+    "Severe drift from the training split: amount_usd (PSI 0.41) at or above PSI 0.25."
+  ],
+  "notes": []
+}

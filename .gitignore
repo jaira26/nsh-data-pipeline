@@ -161,6 +161,7 @@ venv.bak/
 
 # Pipeline data outputs: versioned by DVC, never by git (bias weights from M5)
 data/bias/
+data/scoring/
 
 # Spyder project settings
 .spyderproject
@@ -249,5 +250,17 @@ reports/model/sensitivity/
 # Model registry (phase 2): the local backend's versions hold model files; decisions are regenerated
 /registry/
 reports/model/registry_decision.json
+
+# Local reference material (never commit)
+arp_reference/
+arp_reference.zip
+
+# Guardrails / evals / monitoring outputs (final phase, Raj): generated, never committed
+reports/evals/
+reports/monitoring/
+reports/llm_validation/
+
+# Retraining loop runtime state (outcomes, history): attached to PRs / runs, not committed
+reports/retraining/
 
 reports/deploy/

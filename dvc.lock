@@ -6,21 +6,21 @@ stages:
     deps:
     - path: src/nsh_pipeline/acquire
       hash: md5
-      md5: 1d47e49da8572bd903b6824a0ba59e2c.dir
-      size: 18496
-      nfiles: 6
+      md5: f75ce462cd28157d5a99365605fb959b.dir
+      size: 6337
+      nfiles: 3
     - path: src/nsh_pipeline/generate
       hash: md5
-      md5: 79210bb56617fc7191c8b86a79494c64.dir
-      size: 106320
-      nfiles: 18
+      md5: 21c24572e7c44fec1f0d4a37a5c5feed.dir
+      size: 47268
+      nfiles: 9
     params:
       params.yaml:
         dataset:
           url: 
-            https://github.com/jaira26/nsh-data-pipeline/releases/download/data-v1.1/nsh-raw-small-v1.1.tar.gz
+            https://github.com/jaira26/nsh-data-pipeline/releases/download/data-v2.0/nsh-raw-small-v2.0.tar.gz
           sha256: 
-            dfe340b8773d57a76ba3d205ac60d3ba55af0464bc332bc5d0334391c9f106c0
+            11cabcaac4433f9b6785edc46be14dc828c8aa588db48b9d8dc2e8a0b5c4b3f2
         inject_issues:
           enabled: false
           duplicate_bill_lines: 5
@@ -38,56 +38,56 @@ stages:
     outs:
     - path: data/raw
       hash: md5
-      md5: fb0d1ae98b8c12e8edd97a1e9ed55850.dir
-      size: 7761185
-      nfiles: 10
+      md5: 0eee28cbcd01569e98fd676b1e5deb9e.dir
+      size: 26125717
+      nfiles: 11
   preprocess:
     cmd: python -m nsh_pipeline.preprocess.run --raw-dir data/raw --out-dir 
       data/processed --as-of 2025-06-15
     deps:
     - path: data/raw
       hash: md5
-      md5: fb0d1ae98b8c12e8edd97a1e9ed55850.dir
-      size: 7761185
-      nfiles: 10
+      md5: 0eee28cbcd01569e98fd676b1e5deb9e.dir
+      size: 26125717
+      nfiles: 11
     - path: src/nsh_pipeline/preprocess
       hash: md5
-      md5: e1264f80f317015d822b048fec87556d.dir
-      size: 69828
-      nfiles: 16
+      md5: 9fd6818d73ea2c52d5bff17e5bdc1518.dir
+      size: 29203
+      nfiles: 8
     params:
       params.yaml:
         reference_date: '2025-06-15'
     outs:
     - path: data/processed
       hash: md5
-      md5: 10a14d5f43d4b533be16bf7022a85b54.dir
-      size: 377774
-      nfiles: 9
+      md5: 48e6efd40acf898c3fc73693e3db6a57.dir
+      size: 929465
+      nfiles: 10
   validate:
     cmd: python -m nsh_pipeline.validation.run --step all --raw-dir data/raw 
       --processed-dir data/processed --params params.yaml
     deps:
     - path: data/processed
       hash: md5
-      md5: 10a14d5f43d4b533be16bf7022a85b54.dir
-      size: 377774
-      nfiles: 9
+      md5: 48e6efd40acf898c3fc73693e3db6a57.dir
+      size: 929465
+      nfiles: 10
     - path: data/raw
       hash: md5
-      md5: fb0d1ae98b8c12e8edd97a1e9ed55850.dir
-      size: 7761185
-      nfiles: 10
+      md5: 0eee28cbcd01569e98fd676b1e5deb9e.dir
+      size: 26125717
+      nfiles: 11
     - path: reports/baseline
       hash: md5
-      md5: 82a0607671c3d52afd8b4ddd3fab4b9f.dir
-      size: 26703
-      nfiles: 9
+      md5: 8ec5fa69b93866d074a11416493dbaa8.dir
+      size: 30813
+      nfiles: 10
     - path: src/nsh_pipeline/validation
       hash: md5
-      md5: 5313327d305f97ef3ee080e910d8916b.dir
-      size: 191671
-      nfiles: 26
+      md5: 9ff1a712f4e95ecc1254fbc54c33202a.dir
+      size: 73743
+      nfiles: 13
     params:
       params.yaml:
         reference_date: '2025-06-15'
@@ -124,29 +124,29 @@ stages:
     outs:
     - path: reports/anomalies.json
       hash: md5
-      md5: a21a52a7db643e643e29f390964423c4
-      size: 3075
+      md5: b189ec2473ae34a5bb57d26025fc819a
+      size: 2827
     - path: reports/anomalies.md
       hash: md5
-      md5: 9752236debe826af83eb4e1356e1f48c
-      size: 1524
+      md5: d7b1d8f30a2615c7c1b349e3efd8c609
+      size: 1241
     - path: reports/drift.json
       hash: md5
-      md5: 280f61e93b5a672d775a8cd1dbe1d97b
-      size: 277
+      md5: e6b68adffa4048b1d1eb7e621802a64d
+      size: 275
     - path: reports/injection_detection.json
       hash: md5
       md5: 2f60eddb566e436abd2a2f32a71adadd
       size: 67
     - path: reports/stats
       hash: md5
-      md5: 82a0607671c3d52afd8b4ddd3fab4b9f.dir
-      size: 26703
-      nfiles: 9
+      md5: 8ec5fa69b93866d074a11416493dbaa8.dir
+      size: 30813
+      nfiles: 10
     - path: reports/validation
       hash: md5
-      md5: 6603288ddefc8bc4c833d9323e4932f4.dir
-      size: 3844
+      md5: 04946118cb94bae9ffa2a39b3a6c4de9.dir
+      size: 3961
       nfiles: 4
   bias:
     cmd: python -m nsh_pipeline.bias.slicing --processed-dir data/processed 
@@ -154,20 +154,21 @@ stages:
     deps:
     - path: data/processed
       hash: md5
-      md5: 10a14d5f43d4b533be16bf7022a85b54.dir
-      size: 377774
-      nfiles: 9
+      md5: 48e6efd40acf898c3fc73693e3db6a57.dir
+      size: 929465
+      nfiles: 10
     - path: src/nsh_pipeline/bias
       hash: md5
-      md5: 4cc004c538888a45c5ceaff5bce1da80.dir
-      size: 105399
-      nfiles: 10
+      md5: 9487338d269c30a5094f52a1c890da6e.dir
+      size: 40087
+      nfiles: 5
     params:
       params.yaml:
         bias:
           min_n: 30
           abs_diff_pts: 10
           rel_ratio: 1.5
+          rel_min_diff_pts: 2
           alpha: 0.01
           slices:
             clients:
@@ -195,32 +196,32 @@ stages:
     outs:
     - path: data/bias
       hash: md5
-      md5: 1f48a8ccea99d34e9bbb42435510a700.dir
-      size: 34204
+      md5: 1156c87128800f530e2de72243594fbd.dir
+      size: 113883
       nfiles: 1
     - path: reports/bias
       hash: md5
-      md5: b82da18a35139325fd1fb2d3b610f2cf.dir
-      size: 65213
+      md5: 5f41dd6b7fa1579df1c66b5beb55ecae.dir
+      size: 63094
       nfiles: 2
     - path: reports/bias_report.md
       hash: md5
-      md5: dd97af741bff76a591d8c877565106f8
-      size: 6584
+      md5: bdedfb0940889e9e3b82a42f1e00a854
+      size: 6800
   build_training_set:
     cmd: python -m nsh_pipeline.modeling.build --processed-dir data/processed 
       --raw-dir data/raw --params params.yaml
     deps:
     - path: data/processed
       hash: md5
-      md5: 10a14d5f43d4b533be16bf7022a85b54.dir
-      size: 377774
-      nfiles: 9
+      md5: 48e6efd40acf898c3fc73693e3db6a57.dir
+      size: 929465
+      nfiles: 10
     - path: data/raw
       hash: md5
-      md5: fb0d1ae98b8c12e8edd97a1e9ed55850.dir
-      size: 7761185
-      nfiles: 10
+      md5: 0eee28cbcd01569e98fd676b1e5deb9e.dir
+      size: 26125717
+      nfiles: 11
     - path: src/nsh_pipeline/modeling/build.py
       hash: md5
       md5: 3395719b2a7aaf554745daf148adab9c
@@ -231,8 +232,8 @@ stages:
       size: 2300
     - path: src/nsh_pipeline/modeling/features.py
       hash: md5
-      md5: 7d0b377a29cf9cc3732c9c039426ad40
-      size: 3451
+      md5: 1f57342a38ed14fd8b23997308373dbb
+      size: 3963
     - path: src/nsh_pipeline/modeling/split.py
       hash: md5
       md5: 618606cc2ba539381b1fb25de417397d
@@ -240,14 +241,14 @@ stages:
     params:
       params.yaml:
         training_data:
-          validation_start: '2025-05-01'
-          test_start: '2025-06-01'
+          validation_start: '2025-03-01'
+          test_start: '2025-04-01'
           out_dir: data/training
     outs:
     - path: data/training
       hash: md5
-      md5: 8001fa2773546ab5ea399d95fe8145d5.dir
-      size: 147871
+      md5: 633d9c5f495ce7c18ed66075bea58b64.dir
+      size: 370927
       nfiles: 4
   train:
     cmd: python -m nsh_pipeline.modeling.train --data-dir data/training --params
@@ -255,8 +256,8 @@ stages:
     deps:
     - path: data/training
       hash: md5
-      md5: 8001fa2773546ab5ea399d95fe8145d5.dir
-      size: 147871
+      md5: 633d9c5f495ce7c18ed66075bea58b64.dir
+      size: 370927
       nfiles: 4
     - path: src/nsh_pipeline/modeling/artifacts.py
       hash: md5
@@ -370,11 +371,609 @@ stages:
     outs:
     - path: models
       hash: md5
-      md5: c1eb840d959f4fb7fa15be29fe2a27c2.dir
-      size: 1984343
+      md5: 65c557af346ece6eac5f7f57ca80d22a.dir
+      size: 17715792
       nfiles: 8
     - path: reports/model/training
       hash: md5
-      md5: 7306dab593dbcd3ef2352e8305306567.dir
-      size: 132827
+      md5: a826f4cfde965757224db7a0e1473b70.dir
+      size: 136344
       nfiles: 7
+  validate_model:
+    cmd: python -m nsh_pipeline.modeling.evaluate --params params.yaml 
+      --model-dir models/best --data-dir data/training --out-dir reports/model
+    deps:
+    - path: data/training
+      hash: md5
+      md5: 633d9c5f495ce7c18ed66075bea58b64.dir
+      size: 370927
+      nfiles: 4
+    - path: models/best
+      hash: md5
+      md5: 4b36610e1e6413d9e87ad14d31926fb2.dir
+      size: 7254
+      nfiles: 2
+    - path: src/nsh_pipeline/modeling/evaluate.py
+      hash: md5
+      md5: cf3ed51b758def01c69314a52982086e
+      size: 14783
+    - path: src/nsh_pipeline/modeling/validation_plots.py
+      hash: md5
+      md5: fe6089538534e20c15ec9c84ebb04702
+      size: 5011
+    params:
+      params.yaml:
+        model.mlflow:
+          experiment: nsh-denial-model
+          tracking_uri: sqlite:///mlflow.db
+          log_models: true
+        model_validation:
+          seed: 42
+          threshold_method: target_precision
+          target_precision: 0.2
+          min_pr_auc: 0.2
+          min_pr_auc_lift: 1.5
+          min_roc_auc: 0.65
+          min_recall: 0.4
+          min_precision:
+          min_f1:
+          out_dir: reports/model
+          mlflow:
+            enabled: true
+          sensitivity:
+            out_dir: reports/model/sensitivity
+            shap_sample_size: 500
+            shap_background_size: 100
+            expected_drivers:
+            - amount_usd
+            - service_category
+            - tenure_days
+            - plan_deductible
+            - prior_denials_90d
+            driver_top_n: 7
+            tuning_metric: cv_pr_auc
+            tuning_run_filter: tags.stage = 'tuning_trial'
+            min_runs: 3
+            min_runs_for_forest: 10
+    outs:
+    - path: reports/model/validation
+      hash: md5
+      md5: cf6b05f6d3240cde1e6def562cef670e.dir
+      size: 150534
+      nfiles: 4
+    - path: reports/model/validation.json
+      hash: md5
+      md5: 0bea97466c7319679b40d2835ba7edd9
+      size: 1449
+  sensitivity:
+    cmd: python -m nsh_pipeline.modeling.sensitivity --params params.yaml 
+      --model-dir models/best --data-dir data/training --out-dir 
+      reports/model/sensitivity
+    deps:
+    - path: data/training
+      hash: md5
+      md5: 633d9c5f495ce7c18ed66075bea58b64.dir
+      size: 370927
+      nfiles: 4
+    - path: models/best
+      hash: md5
+      md5: 4b36610e1e6413d9e87ad14d31926fb2.dir
+      size: 7254
+      nfiles: 2
+    - path: reports/model/validation.json
+      hash: md5
+      md5: 0bea97466c7319679b40d2835ba7edd9
+      size: 1449
+    - path: src/nsh_pipeline/modeling/sensitivity.py
+      hash: md5
+      md5: 05e58edc225a8dbe4326b766e6bbc479
+      size: 32294
+    params:
+      params.yaml:
+        model.mlflow:
+          experiment: nsh-denial-model
+          tracking_uri: sqlite:///mlflow.db
+          log_models: true
+        model.search_space:
+          logistic_regression:
+            C:
+              type: float
+              low: 0.001
+              high: 100.0
+              log: true
+            l1_ratio:
+              type: float
+              low: 0.0
+              high: 1.0
+          random_forest:
+            n_estimators:
+              type: int
+              low: 100
+              high: 500
+              step: 50
+            max_depth:
+              type: int
+              low: 3
+              high: 20
+            min_samples_leaf:
+              type: int
+              low: 1
+              high: 30
+            max_features:
+              type: categorical
+              choices:
+              - sqrt
+              - log2
+              - 0.5
+          lightgbm:
+            n_estimators:
+              type: int
+              low: 100
+              high: 600
+              step: 50
+            learning_rate:
+              type: float
+              low: 0.01
+              high: 0.3
+              log: true
+            num_leaves:
+              type: int
+              low: 8
+              high: 64
+            min_child_samples:
+              type: int
+              low: 5
+              high: 60
+            subsample:
+              type: float
+              low: 0.6
+              high: 1.0
+            colsample_bytree:
+              type: float
+              low: 0.6
+              high: 1.0
+            reg_lambda:
+              type: float
+              low: 0.001
+              high: 10.0
+              log: true
+        model_validation:
+          seed: 42
+          threshold_method: target_precision
+          target_precision: 0.2
+          min_pr_auc: 0.2
+          min_pr_auc_lift: 1.5
+          min_roc_auc: 0.65
+          min_recall: 0.4
+          min_precision:
+          min_f1:
+          out_dir: reports/model
+          mlflow:
+            enabled: true
+          sensitivity:
+            out_dir: reports/model/sensitivity
+            shap_sample_size: 500
+            shap_background_size: 100
+            expected_drivers:
+            - amount_usd
+            - service_category
+            - tenure_days
+            - plan_deductible
+            - prior_denials_90d
+            driver_top_n: 7
+            tuning_metric: cv_pr_auc
+            tuning_run_filter: tags.stage = 'tuning_trial'
+            min_runs: 3
+            min_runs_for_forest: 10
+    outs:
+    - path: reports/model/sensitivity
+      hash: md5
+      md5: ba5077047d809d37e36f0146d6cfdfde.dir
+      size: 663131
+      nfiles: 11
+  model_bias:
+    cmd: python -m nsh_pipeline.modeling.fairness --params params.yaml 
+      --data-dir data/training --models-dir models --out-dir reports/model
+    deps:
+    - path: data/training
+      hash: md5
+      md5: 633d9c5f495ce7c18ed66075bea58b64.dir
+      size: 370927
+      nfiles: 4
+    - path: models
+      hash: md5
+      md5: 65c557af346ece6eac5f7f57ca80d22a.dir
+      size: 17715792
+      nfiles: 8
+    - path: src/nsh_pipeline/bias/metrics.py
+      hash: md5
+      md5: 22dade458c8170146bf469a9ec23c0d8
+      size: 2483
+    - path: src/nsh_pipeline/bias/mitigation.py
+      hash: md5
+      md5: 5a36ab2bbdf3717860437bcc86e51600
+      size: 2142
+    - path: src/nsh_pipeline/modeling/candidates.py
+      hash: md5
+      md5: 98aa8c795ca61db963d2936af101caf5
+      size: 3946
+    - path: src/nsh_pipeline/modeling/fairness.py
+      hash: md5
+      md5: f6f679af865fd8c94a6a27af06b052c0
+      size: 23735
+    - path: src/nsh_pipeline/modeling/fairness_metrics.py
+      hash: md5
+      md5: eb4917dacbd17679c5588e2b330bf689
+      size: 11724
+    - path: src/nsh_pipeline/modeling/fairness_mitigation.py
+      hash: md5
+      md5: 7c6594f4e8a6518ec27a8ecd30f2abd0
+      size: 2914
+    - path: src/nsh_pipeline/modeling/fairness_report.py
+      hash: md5
+      md5: bfe4365698d1c4addbc09a9d89745693
+      size: 25302
+    - path: src/nsh_pipeline/modeling/select.py
+      hash: md5
+      md5: bb319f941ea8a600ba5e2aec4f26f4d4
+      size: 2639
+    params:
+      params.yaml:
+        inject_issues:
+          enabled: false
+          duplicate_bill_lines: 5
+          cents_as_dollars: 5
+          orphan_swipes: 5
+          unparseable_money: 5
+          future_service_dates: 3
+          status_casing_drift: 5
+          denial_skew:
+            state: CA
+            rate: 0.3
+        model.mlflow:
+          experiment: nsh-denial-model
+          tracking_uri: sqlite:///mlflow.db
+          log_models: true
+        model.seed: 42
+        model.selection_metric: pr_auc
+        model_bias:
+          slice_columns:
+          - state
+          - group_size_bucket
+          - age_band
+          - coverage_tier
+          - is_vip
+          max_gap_pts:
+            false_positive_rate: 20
+            recall: 20
+            selection_rate:
+            precision:
+          min_support: 30
+          alpha: 0.01
+          mitigation:
+            enabled: true
+            method: reweighing
+          fail_on_gate: true
+          out_dir: reports/model
+          mitigated_models_dir: models_mitigated
+          mlflow:
+            enabled: true
+    outs:
+    - path: models_mitigated
+      hash: md5
+      md5: 521b57b99d68c3b7aae60354c9c8a940.dir
+      size: 69
+      nfiles: 1
+    - path: reports/model/bias
+      hash: md5
+      md5: 8a6b66f494c2ccfee08a576e5676c1fd.dir
+      size: 720324
+      nfiles: 8
+    - path: reports/model/bias.json
+      hash: md5
+      md5: 908b09e80a7765b07f1b0260f8008a8b
+      size: 25106
+  register:
+    cmd: python -m nsh_pipeline.registry.promote --params params.yaml 
+      --reports-dir reports/model --data-dir data/training
+    deps:
+    - path: data/training
+      hash: md5
+      md5: 633d9c5f495ce7c18ed66075bea58b64.dir
+      size: 370927
+      nfiles: 4
+    - path: models
+      hash: md5
+      md5: 65c557af346ece6eac5f7f57ca80d22a.dir
+      size: 17715792
+      nfiles: 8
+    - path: models_mitigated
+      hash: md5
+      md5: 521b57b99d68c3b7aae60354c9c8a940.dir
+      size: 69
+      nfiles: 1
+    - path: reports/model/bias.json
+      hash: md5
+      md5: 908b09e80a7765b07f1b0260f8008a8b
+      size: 25106
+    - path: reports/model/sensitivity
+      hash: md5
+      md5: ba5077047d809d37e36f0146d6cfdfde.dir
+      size: 663131
+      nfiles: 11
+    - path: reports/model/validation.json
+      hash: md5
+      md5: 0bea97466c7319679b40d2835ba7edd9
+      size: 1449
+    - path: src/nsh_pipeline/registry
+      hash: md5
+      md5: 18b4b2934f6495da8143b243aeb452fb.dir
+      size: 35742
+      nfiles: 7
+    params:
+      params.yaml:
+        model_validation:
+          seed: 42
+          threshold_method: target_precision
+          target_precision: 0.2
+          min_pr_auc: 0.2
+          min_pr_auc_lift: 1.5
+          min_roc_auc: 0.65
+          min_recall: 0.4
+          min_precision:
+          min_f1:
+          out_dir: reports/model
+          mlflow:
+            enabled: true
+          sensitivity:
+            out_dir: reports/model/sensitivity
+            shap_sample_size: 500
+            shap_background_size: 100
+            expected_drivers:
+            - amount_usd
+            - service_category
+            - tenure_days
+            - plan_deductible
+            - prior_denials_90d
+            driver_top_n: 7
+            tuning_metric: cv_pr_auc
+            tuning_run_filter: tags.stage = 'tuning_trial'
+            min_runs: 3
+            min_runs_for_forest: 10
+        registry:
+          backend: local
+          local_dir: registry
+          production_file: registry/production.json
+          decision_file: reports/model/registry_decision.json
+          metric: pr_auc
+          min_improvement: 0.0
+          rescore_production: true
+          alerts: true
+          gcp:
+            location: us-east1
+            repository: nsh-models
+            package: nsh-denial-model
+    outs:
+    - path: reports/model/registry_decision.json
+      hash: md5
+      md5: bbaaf361f8a47eeac93e8bb4df4738cf
+      size: 1542
+  build_warehouse:
+    cmd: python -m nsh_pipeline.semantic.warehouse --processed-dir 
+      data/processed --params params.yaml
+    deps:
+    - path: data/processed
+      hash: md5
+      md5: 48e6efd40acf898c3fc73693e3db6a57.dir
+      size: 929465
+      nfiles: 10
+    - path: src/nsh_pipeline/semantic/warehouse.py
+      hash: md5
+      md5: 7b48c7a2f3656f43ba80acc36466ad6d
+      size: 15181
+    params:
+      params.yaml:
+        reference_date: '2025-06-15'
+        warehouse:
+          path: data/warehouse/arp.duckdb
+    outs:
+    - path: data/warehouse
+      hash: md5
+      md5: ce5dd81ddf6fa47219a6008734dd8a15.dir
+      size: 3944448
+      nfiles: 1
+  golden:
+    cmd: python -m nsh_pipeline.semantic.golden --params params.yaml
+    deps:
+    - path: data/warehouse
+      hash: md5
+      md5: ce5dd81ddf6fa47219a6008734dd8a15.dir
+      size: 3944448
+      nfiles: 1
+    - path: evals/golden_source.yaml
+      hash: md5
+      md5: 57a6bc2d12dd81c788238ea8bfaad119
+      size: 111576
+    - path: semantic_layer
+      hash: md5
+      md5: 402584a9a7780637f686701674134fb6.dir
+      size: 46777
+      nfiles: 15
+    - path: src/nsh_pipeline/semantic/golden.py
+      hash: md5
+      md5: 7d7474b538c9e47eb37c4b512044b0fb
+      size: 7253
+    - path: src/nsh_pipeline/semantic/layer.py
+      hash: md5
+      md5: 3c23ba1063b3c0f7fa3ad085abd69ca5
+      size: 6289
+    params:
+      params.yaml:
+        golden:
+          source: evals/golden_source.yaml
+          out: evals/questions.jsonl
+    outs:
+    - path: evals/questions.jsonl
+      hash: md5
+      md5: 98387dbbb40baa1232b34761597196ee
+      size: 161935
+  finetune_data:
+    cmd: python -m nsh_pipeline.semantic.finetune_data --params params.yaml
+    deps:
+    - path: data/warehouse
+      hash: md5
+      md5: ce5dd81ddf6fa47219a6008734dd8a15.dir
+      size: 3944448
+      nfiles: 1
+    - path: evals/questions.jsonl
+      hash: md5
+      md5: 98387dbbb40baa1232b34761597196ee
+      size: 161935
+    - path: semantic_layer
+      hash: md5
+      md5: 402584a9a7780637f686701674134fb6.dir
+      size: 46777
+      nfiles: 15
+    - path: src/nsh_pipeline/semantic/finetune_data.py
+      hash: md5
+      md5: 7fe4a1b0e22a88c9e5fd8c7b36bec49d
+      size: 11280
+    - path: src/nsh_pipeline/semantic/golden.py
+      hash: md5
+      md5: 7d7474b538c9e47eb37c4b512044b0fb
+      size: 7253
+    - path: src/nsh_pipeline/semantic/layer.py
+      hash: md5
+      md5: 3c23ba1063b3c0f7fa3ad085abd69ca5
+      size: 6289
+    params:
+      params.yaml:
+        finetune_data:
+          seed: 42
+          max_pairs: 5000
+          validation_share: 0.1
+          top_n:
+          - 3
+          - 5
+          out_dir: data/finetune
+    outs:
+    - path: data/finetune
+      hash: md5
+      md5: 93ba8aefd6cff1dbd3d26af9d198bb35.dir
+      size: 1805725
+      nfiles: 3
+  stream:
+    cmd: python -m nsh_pipeline.stream.feed --processed-dir data/processed 
+      --params params.yaml
+    deps:
+    - path: data/processed
+      hash: md5
+      md5: 48e6efd40acf898c3fc73693e3db6a57.dir
+      size: 929465
+      nfiles: 10
+    - path: src/nsh_pipeline/stream/feed.py
+      hash: md5
+      md5: 44aeaf169a15f635ed4e600c84e99d8c
+      size: 10488
+    params:
+      params.yaml:
+        data_feed:
+          out_dir: data/stream
+          label_delay_days: 30
+          latest_window:
+            validation_days: 30
+            test_days: 30
+            train_months:
+    outs:
+    - path: data/stream
+      hash: md5
+      md5: 78b5291800f2a8de208feaca6d9e7f35.dir
+      size: 6013771
+      nfiles: 432
+  finetune_examples:
+    cmd: python -m nsh_pipeline.finetune.dataset --params params.yaml
+    deps:
+    - path: data/finetune
+      hash: md5
+      md5: 93ba8aefd6cff1dbd3d26af9d198bb35.dir
+      size: 1805725
+      nfiles: 3
+    - path: evals/questions.jsonl
+      hash: md5
+      md5: 98387dbbb40baa1232b34761597196ee
+      size: 161935
+    - path: semantic_layer
+      hash: md5
+      md5: 402584a9a7780637f686701674134fb6.dir
+      size: 46777
+      nfiles: 15
+    - path: src/nsh_pipeline/finetune/dataset.py
+      hash: md5
+      md5: c524f236e70f461555440b725aec3cc8
+      size: 9111
+    - path: src/nsh_pipeline/nl2sql/prompt.py
+      hash: md5
+      md5: e33256b94016ce9d5d830dd8687d857e
+      size: 3128
+    - path: src/nsh_pipeline/nl2sql/schema.py
+      hash: md5
+      md5: 927a7f7a2326640547982b9af5376227
+      size: 2926
+    params:
+      params.yaml:
+        finetune.clarify_share: 0.02
+        finetune.distractor_views: 1
+        finetune.few_shot: 3
+        finetune.refusal_share: 0.03
+        finetune.sft_dir: data/finetune_sft
+    outs:
+    - path: data/finetune_sft
+      hash: md5
+      md5: e6cb61520ca00acbd2afe6ff389482fe.dir
+      size: 21485360
+      nfiles: 3
+  scoring:
+    cmd: python -m nsh_pipeline.scoring.run --processed-dir data/processed 
+      --params params.yaml
+    deps:
+    - path: data/processed
+      hash: md5
+      md5: 48e6efd40acf898c3fc73693e3db6a57.dir
+      size: 929465
+      nfiles: 10
+    - path: reports/model/registry_decision.json
+      hash: md5
+      md5: bbaaf361f8a47eeac93e8bb4df4738cf
+      size: 1542
+    - path: src/nsh_pipeline/modeling/features.py
+      hash: md5
+      md5: 1f57342a38ed14fd8b23997308373dbb
+      size: 3963
+    - path: src/nsh_pipeline/scoring/run.py
+      hash: md5
+      md5: c30067fbf5b8fe72e113e803bd5a1338
+      size: 6607
+    params:
+      params.yaml:
+        registry:
+          backend: local
+          local_dir: registry
+          production_file: registry/production.json
+          decision_file: reports/model/registry_decision.json
+          metric: pr_auc
+          min_improvement: 0.0
+          rescore_production: true
+          alerts: true
+          gcp:
+            location: us-east1
+            repository: nsh-models
+            package: nsh-denial-model
+        scoring:
+          out_dir: data/scoring
+          file: swipe_risk.parquet
+    outs:
+    - path: data/scoring
+      hash: md5
+      md5: c4621caede6ef53a8e060c09d509cb5e.dir
+      size: 281929
+      nfiles: 2

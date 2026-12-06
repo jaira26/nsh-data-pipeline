@@ -4,6 +4,8 @@
                        forwarded, so the API applies that user's role.
     ARP_API_URL unset  local development: the API is started in this process on a free port, from
                        params.yaml (ARP_PARAMS overrides the path), so one `streamlit run` is enough.
+Local runs can view the app as another configured user (the top bar's Role menu): the client then sends
+X-Dev-User, which the API honours only when it does not trust the IAP header (never on Cloud Run).
 Tests pass their own session (FastAPI's TestClient has the same call shape as requests.Session).
 """
 from __future__ import annotations
@@ -15,6 +17,7 @@ import time
 import requests
 
 IAP_HEADER = "X-Goog-Authenticated-User-Email"
+DEV_USER_HEADER = "X-Dev-User"
 
 
 class ApiError(Exception):
@@ -42,11 +45,21 @@ class ApiClient:
             raise ApiError(response.status_code, detail if isinstance(detail, str) else str(detail))
         return None if response.status_code == 204 else response.json()
 
+    def set_user(self, user_id: str | None) -> None:
+        """View as another configured user (local runs only; the API ignores this behind IAP)."""
+        if user_id:
+            self.headers[DEV_USER_HEADER] = user_id
+        else:
+            self.headers.pop(DEV_USER_HEADER, None)
+
     def health(self) -> dict:
         return self._call("GET", "/health")
 
     def whoami(self) -> dict:
         return self._call("GET", "/whoami")
+
+    def catalog(self) -> dict:
+        return self._call("GET", "/catalog")
 
     def ask(self, question: str, history: list[dict] | None = None) -> dict:
         return self._call("POST", "/ask", {"question": question, "history": history or []})
