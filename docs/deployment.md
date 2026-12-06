@@ -2,7 +2,7 @@
 
 Owner: Hiral Hitesh Rana · Deployment guidelines §2, §3.1–3.3, §6.1–6.2, §6.4 · final task assigner §5 (person 5)
 Settings: `params.yaml → deploy` · Code: `deploy/setup.sh`, `deploy/deploy.sh`, `src/nsh_pipeline/deploy/`,
-`Dockerfile.serve`, `.github/workflows/deploy.yml` · Decisions: rows 156–164 in [decisions.md](decisions.md)
+`Dockerfile.serve`, `.github/workflows/deploy.yml` · Decisions: rows 156–167 in [decisions.md](decisions.md)
 
 The Ask API (`arp-api`: `/predict`, `/health`, `/metrics`, `/ask`, …) runs on Cloud Run with the registry's
 production denial model inside the image. A promoted model or a serving-code change on `main` goes live with no
@@ -30,7 +30,7 @@ tests it, moves the traffic, smoke tests again and rolls back by itself if anyth
 | Timeout | 60 s | Batch `/predict` of up to 1000 swipes |
 | Image | `us-east1-docker.pkg.dev/<project>/nsh-docker/arp-api:<model_version>-<sha7>` | Every tag names its model and its code |
 | Revision labels | `model-version`, `git-sha` | Cloud Run stores images by digest; the labels say what each revision serves |
-| Runtime identity | `arp-api-run` service account, no roles | The model is inside the image |
+| Runtime identity | `arp-api-run` service account, Firestore user only | The model is inside the image; saved reports and feedback are in Firestore |
 
 ## Infrastructure as code: `deploy/setup.sh`
 
@@ -46,15 +46,17 @@ FINETUNERS="user:a@example.com" GCP_PROJECT_ID=... bash deploy/setup.sh   # opti
 
 | Step | Creates | Least privilege |
 |---|---|---|
-| 1 | Enables Cloud Run, Artifact Registry, IAM, Logging, Monitoring, Budget, Vertex AI, Cloud Storage APIs | — |
+| 1 | Enables Cloud Run, Artifact Registry, IAM, Logging, Monitoring, Budget, Vertex AI, Cloud Storage, Firestore, Cloud Scheduler, Secret Manager APIs | — |
 | 2 | Docker repository `nsh-docker` + cleanup policy (keep the 10 newest images, delete older) | — |
-| 3 | Runtime service account `arp-api-run` | no roles at all |
+| 3 | Runtime service account `arp-api-run` | only `datastore.user` (step 10) |
 | 4 | Roles for the CI identity `nsh-model-ci` | writer on `nsh-docker` only; `run.developer`; may act as `arp-api-run` only; log writer |
 | 5 | Service `arp-api` (placeholder image until the first deploy) | `--no-allow-unauthenticated` |
 | 6 | Custom audience `arp-api` | one CI identity token works for the candidate URL and the live URL |
 | 7 | `roles/run.invoker` for CI (+ `INVOKERS`) | nobody else can call the service |
 | 8 | Budget `nsh-capstone-hiral monthly`: 50 USD, email at 50 / 90 / 100 % and forecast 100 % | emails go to the billing admins; no address in the repo |
 | 9 | Vertex AI fine-tuning: bucket `gs://nsh-capstone-hiral-vertex` (us-central1) and job identity `nsh-finetune`; CI (+ `FINETUNERS`) may submit jobs | the job may use its bucket and write logs, nothing else; submitters may act as `nsh-finetune` only |
+| 10 | Firestore database `(default)` (Native, us-east1); job identity `arp-reports-run` | `datastore.user` for `arp-api-run` and `arp-reports-run` only |
+| 11 | Cloud Run job `arp-reports` + Cloud Scheduler job `arp-reports` (every hour at :05 UTC) with identity `arp-scheduler` | the job may read only the `smtp-password` secret; the scheduler may only start this job |
 
 The GCP project, Workload Identity Federation and the alert secrets come from phase 2
 ([model_registry.md](model_registry.md), "GCP setup").
@@ -126,6 +128,24 @@ gcloud run services proxy arp-api --region us-east1 --port 8090   # then http://
 
 Your Google account needs `roles/run.invoker` on the service (`INVOKERS=...` in `setup.sh`).
 
+## Saved reports, feedback and scheduled emails
+
+| Piece | On Cloud Run | Locally |
+|---|---|---|
+| Saved reports | Firestore collection `reports` (one document per report, id = report id) | `api.reports_file` |
+| Feedback | Firestore collection `feedback` (one document per thumbs up / down) | `api.feedback_file` |
+| Scheduled emails | Cloud Scheduler `arp-reports` → Cloud Run job `arp-reports` runs `python -m nsh_pipeline.api.reports run-due` every hour at :05 UTC | run the same command by hand |
+
+`deploy/deploy.sh` sets `API_STORE_BACKEND=firestore` on every new revision and, once the live smoke test passes,
+moves the job to the same image (`deploy/reports_job.sh`). The job gets the SMTP settings from the deploy workflow and
+the password from Secret Manager; without them it logs the emails instead of sending them.
+
+```bash
+gcloud run jobs execute arp-reports --region us-east1 --wait          # run the due reports now
+gcloud run jobs executions list --job arp-reports --region us-east1  # past runs
+gcloud scheduler jobs describe arp-reports --location us-east1       # schedule and last attempt
+```
+
 ## GPU quota
 
 | When | Asked for | Result |
@@ -159,5 +179,5 @@ create ... --billing-project=nsh-capstone-hiral`).
 ## Next (final phase)
 
 Identity-Aware Proxy in front of the service (then `api.trust_iap_header: true`), a smoke test of `/ask`, the web
-app build in the image, the GPU model service `arp-llm`, Firestore and Cloud Scheduler for saved and scheduled
-reports, and re-scoring `swipe_risk` before a denial-model redeploy.
+app build in the image, the GPU model service `arp-llm` (once a GPU is approved, decision 164), and re-scoring
+`swipe_risk` before a denial-model redeploy.

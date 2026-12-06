@@ -26,6 +26,9 @@ for key in ("service", "region", "docker_repository", "runtime_service_account",
 v = yaml.safe_load(open(sys.argv[1])).get("finetune", {}).get("vertex", {})
 for key in ("region", "staging_bucket", "service_account"):
     print(f"VERTEX_{key.upper()}={shlex.quote(str(v.get(key) or ''))}")
+print(f"FIRESTORE_LOCATION={shlex.quote(str(d['firestore_location']))}")
+for key in ("name", "service_account", "scheduler_service_account", "schedule", "smtp_secret"):
+    print(f"JOB_{key.upper()}={shlex.quote(str(d['reports_job'][key]))}")
 PYEOF
 )"
 REGION="${GCP_REGION:-$REGION}"
@@ -34,6 +37,8 @@ RUN_SA="${RUNTIME_SERVICE_ACCOUNT}@${PROJECT}.iam.gserviceaccount.com"
 VERTEX_REGION="${VERTEX_REGION:-us-central1}"
 VERTEX_BUCKET="${VERTEX_STAGING_BUCKET:-gs://${PROJECT}-vertex}"           # params: finetune.vertex.staging_bucket
 FT_SA="${VERTEX_SERVICE_ACCOUNT:-nsh-finetune@${PROJECT}.iam.gserviceaccount.com}"  # finetune.vertex.service_account
+JOB_SA="${JOB_SERVICE_ACCOUNT}@${PROJECT}.iam.gserviceaccount.com"                 # deploy.reports_job
+SCHEDULER_SA="${JOB_SCHEDULER_SERVICE_ACCOUNT}@${PROJECT}.iam.gserviceaccount.com"
 
 run() { echo "  + $*"; if [[ "$DRY_RUN" != 1 ]]; then "$@"; fi; }
 exists() { "$@" >/dev/null 2>&1; }
@@ -41,12 +46,13 @@ step() { echo; echo "== $*"; }
 
 echo "project=$PROJECT region=$REGION service=$SERVICE repo=$DOCKER_REPOSITORY dry_run=$DRY_RUN"
 
-step "1/9 Enable APIs"
+step "1/11 Enable APIs"
 run gcloud services enable run.googleapis.com artifactregistry.googleapis.com iam.googleapis.com \
     logging.googleapis.com monitoring.googleapis.com billingbudgets.googleapis.com \
-    aiplatform.googleapis.com storage.googleapis.com --project "$PROJECT"
+    aiplatform.googleapis.com storage.googleapis.com firestore.googleapis.com cloudscheduler.googleapis.com \
+    secretmanager.googleapis.com --project "$PROJECT"
 
-step "2/9 Docker repository $DOCKER_REPOSITORY (serving images) + cleanup policy"
+step "2/11 Docker repository $DOCKER_REPOSITORY (serving images) + cleanup policy"
 if exists gcloud artifacts repositories describe "$DOCKER_REPOSITORY" --location "$REGION" --project "$PROJECT"; then
   echo "  exists"
 else
@@ -64,7 +70,7 @@ JSON
 run gcloud artifacts repositories set-cleanup-policies "$DOCKER_REPOSITORY" --location "$REGION" \
     --project "$PROJECT" --policy "$POLICY_FILE" --no-dry-run
 
-step "3/9 Runtime service account $RUN_SA (no roles: the model is inside the image)"
+step "3/11 Runtime service account $RUN_SA (only Firestore, step 10: the model is inside the image)"
 if exists gcloud iam service-accounts describe "$RUN_SA" --project "$PROJECT"; then
   echo "  exists"
 else
@@ -72,7 +78,7 @@ else
       --display-name "Cloud Run runtime: $SERVICE"
 fi
 
-step "4/9 Extra roles for the CI identity $CI_SA (least privilege)"
+step "4/11 Extra roles for the CI identity $CI_SA (least privilege)"
 run gcloud artifacts repositories add-iam-policy-binding "$DOCKER_REPOSITORY" --location "$REGION" \
     --project "$PROJECT" --member "serviceAccount:$CI_SA" --role roles/artifactregistry.writer --quiet
 run gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$CI_SA" \
@@ -82,7 +88,7 @@ run gcloud iam service-accounts add-iam-policy-binding "$RUN_SA" --project "$PRO
 run gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$CI_SA" \
     --role roles/logging.logWriter --condition None --quiet     # deploy records -> Cloud Logging
 
-step "5/9 Cloud Run service $SERVICE (placeholder image until the first deploy)"
+step "5/11 Cloud Run service $SERVICE (placeholder image until the first deploy)"
 if exists gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT"; then
   echo "  exists (each deploy applies the settings from params.yaml)"
 else
@@ -92,7 +98,7 @@ else
       --concurrency "$CONCURRENCY" --timeout "$TIMEOUT_SECONDS" --quiet
 fi
 
-step "6/9 Custom audience \"$SERVICE\" (one CI identity token works for the candidate tag URL and the live URL)"
+step "6/11 Custom audience \"$SERVICE\" (one CI identity token works for the candidate tag URL and the live URL)"
 AUDIENCES="$(gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT" \
     --format 'value(metadata.annotations["run.googleapis.com/custom-audiences"])' 2>/dev/null || true)"
 if [[ "$AUDIENCES" == *"\"$SERVICE\""* ]]; then
@@ -102,7 +108,7 @@ else
       --add-custom-audiences "$SERVICE" --quiet
 fi
 
-step "7/9 Who may call the service (roles/run.invoker)"
+step "7/11 Who may call the service (roles/run.invoker)"
 run gcloud run services add-iam-policy-binding "$SERVICE" --region "$REGION" --project "$PROJECT" \
     --member "serviceAccount:$CI_SA" --role roles/run.invoker --quiet
 if [[ -n "$INVOKERS" ]]; then
@@ -113,7 +119,7 @@ if [[ -n "$INVOKERS" ]]; then
   done
 fi
 
-step "8/9 Budget alert: $BUDGET_USD USD a month for $PROJECT (email at 50 %, 90 %, 100 % and forecast 100 %)"
+step "8/11 Budget alert: $BUDGET_USD USD a month for $PROJECT (email at 50 %, 90 %, 100 % and forecast 100 %)"
 BILLING_ACCOUNT="$(gcloud billing projects describe "$PROJECT" --format 'value(billingAccountName)' 2>/dev/null || true)"
 BILLING_ACCOUNT="${BILLING_ACCOUNT#billingAccounts/}"
 BUDGET_NAME="$PROJECT monthly"
@@ -130,7 +136,7 @@ else
       --threshold-rule percent=1.0,basis=forecasted-spend
 fi
 
-step "9/9 Vertex AI fine-tuning: bucket $VERTEX_BUCKET ($VERTEX_REGION), job identity $FT_SA"
+step "9/11 Vertex AI fine-tuning: bucket $VERTEX_BUCKET ($VERTEX_REGION), job identity $FT_SA"
 if exists gcloud storage buckets describe "$VERTEX_BUCKET" --project "$PROJECT"; then
   echo "  bucket exists"
 else
@@ -162,6 +168,59 @@ for member in "${submitters[@]}"; do
   run gcloud storage buckets add-iam-policy-binding "$VERTEX_BUCKET" --project "$PROJECT" --member "$member" \
       --role roles/storage.objectAdmin --quiet
 done
+
+step "10/11 Firestore database (saved reports + feedback on Cloud Run) and who may use it"
+if exists gcloud firestore databases describe --database "(default)" --project "$PROJECT"; then
+  echo "  database exists"
+else
+  run gcloud firestore databases create --database "(default)" --location "$FIRESTORE_LOCATION" \
+      --type firestore-native --project "$PROJECT"
+fi
+if exists gcloud iam service-accounts describe "$JOB_SA" --project "$PROJECT"; then
+  echo "  reports job service account exists"
+else
+  run gcloud iam service-accounts create "${JOB_SA%%@*}" --project "$PROJECT" \
+      --display-name "Scheduled reports job (Firestore + SMTP password)"
+fi
+# The API and the reports job read and write documents; neither may change the database itself.
+for member in "serviceAccount:$RUN_SA" "serviceAccount:$JOB_SA"; do
+  run gcloud projects add-iam-policy-binding "$PROJECT" --member "$member" --role roles/datastore.user \
+      --condition None --quiet
+done
+
+step "11/11 Scheduled reports: Cloud Run job $JOB_NAME, started by Cloud Scheduler ($JOB_SCHEDULE UTC)"
+# The job may read the SMTP password and nothing else in Secret Manager; CI may deploy the job as its identity.
+run gcloud secrets add-iam-policy-binding "$JOB_SMTP_SECRET" --project "$PROJECT" \
+    --member "serviceAccount:$JOB_SA" --role roles/secretmanager.secretAccessor --quiet
+run gcloud iam service-accounts add-iam-policy-binding "$JOB_SA" --project "$PROJECT" \
+    --member "serviceAccount:$CI_SA" --role roles/iam.serviceAccountUser --quiet
+if exists gcloud run jobs describe "$JOB_NAME" --region "$REGION" --project "$PROJECT"; then
+  echo "  job exists (each deploy moves it to the live image)"
+else
+  LIVE_IMAGE="$(gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT" \
+      --format 'value(spec.template.spec.containers[0].image)' 2>/dev/null || true)"
+  DRY_RUN="$DRY_RUN" PARAMS="$PARAMS" PYTHON="$PY" GCP_PROJECT_ID="$PROJECT" \
+      bash "$(dirname "$0")/reports_job.sh" "${LIVE_IMAGE:-us-docker.pkg.dev/cloudrun/container/hello}"
+fi
+if exists gcloud iam service-accounts describe "$SCHEDULER_SA" --project "$PROJECT"; then
+  echo "  scheduler service account exists"
+else
+  run gcloud iam service-accounts create "${SCHEDULER_SA%%@*}" --project "$PROJECT" \
+      --display-name "Cloud Scheduler: starts the reports job only"
+fi
+run gcloud run jobs add-iam-policy-binding "$JOB_NAME" --region "$REGION" --project "$PROJECT" \
+    --member "serviceAccount:$SCHEDULER_SA" --role roles/run.invoker --quiet
+SCHEDULER_URI="https://run.googleapis.com/v2/projects/${PROJECT}/locations/${REGION}/jobs/${JOB_NAME}:run"
+if exists gcloud scheduler jobs describe "$JOB_NAME" --location "$REGION" --project "$PROJECT"; then
+  run gcloud scheduler jobs update http "$JOB_NAME" --location "$REGION" --project "$PROJECT" \
+      --schedule "$JOB_SCHEDULE" --time-zone UTC --uri "$SCHEDULER_URI" --http-method POST \
+      --oauth-service-account-email "$SCHEDULER_SA" --quiet
+else
+  run gcloud scheduler jobs create http "$JOB_NAME" --location "$REGION" --project "$PROJECT" \
+      --schedule "$JOB_SCHEDULE" --time-zone UTC --uri "$SCHEDULER_URI" --http-method POST \
+      --oauth-service-account-email "$SCHEDULER_SA" \
+      --description "Re-run and email the saved reports that are due (python -m nsh_pipeline.api.reports run-due)"
+fi
 
 echo
 echo "Done. Service URL:"

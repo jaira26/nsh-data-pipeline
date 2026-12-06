@@ -148,7 +148,7 @@ or id, is rejected (422), so a risk score is never returned next to a member's i
 {"request_id": "5f1c2a9e0b7d4c3e8a6f1d2b3c4e5f60", "rating": "down", "comment": "wrong month"}
 ```
 → `{"status": "recorded", "request_id": "5f1c2a9e…"}`. Stored with the user and role (`api.feedback_file` locally;
-Firestore on Cloud Run).
+Firestore collection `feedback` on Cloud Run).
 
 ## GET /health and GET /metrics
 
