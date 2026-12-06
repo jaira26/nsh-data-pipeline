@@ -91,6 +91,9 @@ class AskResponse(BaseModel):
     steps: list[Step] = Field(default_factory=list)
     confidence: Literal["high", "medium", "low"] | None = None   # a fixed rule on the checks (decision 147)
     confidence_reasons: list[str] = Field(default_factory=list)
+    # the guard's result in plain words (guard.explain via the engine's guard dict); empty when the engine's check
+    # has none (nl2sql.safety). The app shows these instead of `reasons` when present.
+    plain_reasons: list[str] = Field(default_factory=list)
 
 
 class FeedbackRequest(BaseModel):
