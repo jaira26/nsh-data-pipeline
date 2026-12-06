@@ -77,6 +77,44 @@ def test_month_questions_are_seeded_and_drift_replaces_a_share():
     assert any("shield rules" in q for q in drifted) and any("recoupment channels" in q for q in drifted)
 
 
+def test_month_questions_with_domains_follow_the_question_sets_mix():
+    """Decision 155: a quiet month's log mirrors the question set's domain mix (largest remainder, no repeats)."""
+    from collections import Counter
+    pool = [f"cards question {i}" for i in range(33)] + [f"risk question {i}" for i in range(20)]
+    pool += [f"billing question {i}" for i in range(33)]
+    domains = ["cards"] * 33 + ["risk"] * 20 + ["billing"] * 33
+    month = month_questions(pool, "2025-05", sample_size=60, seed=42, domains=domains)
+    assert len(month) == 60 and len(set(month)) == 60 and set(month) <= set(pool)
+    counts = Counter(q.split()[0] for q in month)
+    assert counts == {"cards": 23, "billing": 23, "risk": 14}  # 60 x 33/86, 33/86, 20/86, rounded to 60
+    assert month == month_questions(pool, "2025-05", sample_size=60, seed=42, domains=domains)
+    assert month != month_questions(pool, "2025-04", sample_size=60, seed=42, domains=domains)
+    drifted = month_questions(pool, "2025-05", sample_size=60, seed=42, domains=domains,
+                              settings={"share": 0.5, "domains": ["shield_rules"]})
+    assert sum(q not in pool for q in drifted) == 30
+    with pytest.raises(ValueError, match="one domain per question"):
+        month_questions(pool, "2025-05", sample_size=10, seed=42, domains=domains[:-1])
+
+
+def test_every_month_of_the_golden_questions_is_quiet_and_risk_is_covered():
+    """The real question set (risk included): no month's representative sample drifts, and no risk question is
+    'uncovered' now that swipe_risk is in the semantic layer."""
+    from nsh_pipeline.monitoring import llm_checks
+    from nsh_pipeline.semantic.golden import load_source
+    from nsh_pipeline.semantic.layer import load_semantic_layer
+    questions = load_source("evals/golden_source.yaml")
+    matcher = llm_checks.DomainMatcher(load_semantic_layer())
+    assert "risk" in {q["domain"] for q in questions} and "risk" in matcher.words
+    assert all(matcher.domain(q["question"]) != llm_checks.UNCOVERED for q in questions if q["domain"] == "risk")
+    reference = [q["question"] for q in questions]
+    domains = [q["domain"] for q in questions]
+    for period in (str(p) for p in pd.period_range("2022-07", "2025-06", freq="M")):
+        month = month_questions(reference, period, sample_size=60, seed=42, domains=domains)
+        result = llm_checks.question_drift(month, reference, matcher, max_js=0.20, max_uncovered=0.10)
+        assert not result["drifted"], (period, result["js_distance"])
+        assert result["reference_mix"].get("risk", 0) > 0
+
+
 def test_drift_questions_and_period_seeds_are_deterministic():
     assert drift_question("shield_rules", "2025-05", 0) == "How many shield rules were recorded in 2025-05?"
     assert period_seed(42, "2025-05") == period_seed(42, "2025-05") != period_seed(42, "2025-06")
