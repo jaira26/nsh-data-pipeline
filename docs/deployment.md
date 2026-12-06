@@ -377,6 +377,10 @@ only its bucket and write logs.
 | Monitor and retrain, drifted month | [run 47687131683](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47687131683): 2025-05 `data_shift`; denial model retrained, production kept (0.2664 vs 0.2667); LLM retrain deferred + email (no GPU) |
 | Monitor and retrain, baseline month | [run 47688577142](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47688577142): 2025-04, no drift for the LLM; denial retrain deferred by the cooldown + email |
 | Monitor and retrain (read-only) | [run 47617570894](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47617570894): period 2025-06, LLM retrain false, denial retrain true, retraining planned (dry run) |
+| App setup (`deploy/ui_setup.sh`, decision 191) | identities `arp-ui-run` and `arp-warmup`, private placeholder `arp-ui` (custom audience `arp-ui`); `run.invoker` on `arp-api`: `arp-ui-run`, `arp-warmup`, CI; on `arp-ui`: `arp-warmup`, CI; no public binding |
+| Demo questions on the CPU model | all 12 report templates answered `ok` through the live API on `nl2sql` (13–75 s each, cold); the app's own code (AppTest) asked demo question 1 through the live API with an ID token: `ok`, 10 rows |
+| **App deployed** (`arp-ui`) | first try by Deploy [run 47711678490](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47711678490): the API deployed, the app step stopped at the revision name (Cloud Run stores the image by digest; fixed: the commit comes from the API revision's `git-sha` label), recorded `failed`, traffic never moved. Then `deploy/ui_deploy.sh`: candidate → smoke (health, page, the app asks demo question 1: `ok`, 10 rows) → 100 % → smoke → `deployed`, revision `arp-ui-ceccbc2-225155` |
+| App in a browser | through `gcloud run services proxy arp-ui`: role and 60 clients loaded from the API (the app's own ID token works), demo question 2 answered in 35.8 s, 4 rows, every guard check green |
 
 
 ## Next (final phase)
