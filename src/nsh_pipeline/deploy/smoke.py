@@ -47,8 +47,12 @@ def http_json(method: str, url: str, body: dict | None = None, token: str | None
 
 def smoke_test(url: str, expected_version: str, *, token: str | None = None, retries: int = 5,
                max_latency_ms: float = 3000, wait_seconds: float = 3, http=http_json, sleep=time.sleep,
-               ask_question: str | None = None, ask_timeout: float = 30) -> dict:
-    """Run the checks; return {"passed", "checks", "reasons", ...}. Never raises."""
+               ask_question: str | None = None, ask_timeout: float = 30, expect_engine: str | None = None) -> dict:
+    """Run the checks; return {"passed", "checks", "reasons", ...}. Never raises.
+
+    expect_engine: /health and /ask must name this engine (llm_deploy.sh: nl2sql), so an image that ignores
+    API_ENGINE and answers with the golden stand-in fails instead of passing.
+    """
     url = url.rstrip("/")
     checks, reasons = {}, []
 
@@ -72,6 +76,12 @@ def smoke_test(url: str, expected_version: str, *, token: str | None = None, ret
     checks["model_version"] = served == expected_version
     if not checks["model_version"]:
         reasons.append(f"serves model {served!r}, expected {expected_version!r}")
+    if expect_engine:
+        engine = (health or {}).get("engine")
+        checks["engine"] = engine == expect_engine
+        if not checks["engine"]:
+            reasons.append(f"/health names engine {engine!r}, expected {expect_engine!r} (an image older than "
+                           "API_ENGINE ignores it: deploy arp-api from main first)")
 
     latency = None
     try:
@@ -96,6 +106,9 @@ def smoke_test(url: str, expected_version: str, *, token: str | None = None, ret
                                              timeout=ask_timeout)
             answer = body or {}
             checks["ask"] = status == 200 and answer.get("status") == "ok" and answer.get("row_count", 0) > 0
+            if expect_engine and answer.get("engine") != expect_engine:
+                checks["ask"] = False
+                reasons.append(f"/ask was answered by engine {answer.get('engine')!r}, expected {expect_engine!r}")
             if not checks["ask"]:
                 reasons.append(f"/ask answered {status}: status {answer.get('status')!r}, "
                                f"reasons {answer.get('reasons')}")
@@ -113,6 +126,7 @@ def main(argv=None) -> int:
     parser.add_argument("--expect-version", required=True)
     parser.add_argument("--params", default="params.yaml")
     parser.add_argument("--out", default=None, help="write the result JSON here")
+    parser.add_argument("--expect-engine", default=None, help="/health and /ask must name this engine (nl2sql)")
     parser.add_argument("--ask-timeout", type=float, default=None,
                         help="seconds for /ask (default deploy.smoke_test.ask_timeout_seconds; the LLM on CPU is slow)")
     args = parser.parse_args(argv)
@@ -120,7 +134,8 @@ def main(argv=None) -> int:
     result = smoke_test(args.url, args.expect_version, token=os.environ.get("ID_TOKEN"),
                         retries=settings.get("retries", 5), max_latency_ms=settings.get("max_latency_ms", 3000),
                         ask_question=settings.get("ask_question"),
-                        ask_timeout=args.ask_timeout or settings.get("ask_timeout_seconds", 30))
+                        ask_timeout=args.ask_timeout or settings.get("ask_timeout_seconds", 30),
+                        expect_engine=args.expect_engine)
     text = json.dumps(result, indent=2)
     if args.out:
         Path(args.out).write_text(text + "\n", encoding="utf-8")

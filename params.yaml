@@ -243,7 +243,7 @@ deploy:
     retries: 5                     # cold start can take a few seconds
     max_latency_ms: 3000
     ask_question: "What was the medical loss ratio by state for the first half of 2025?"   # /ask must answer ok with rows
-    ask_timeout_seconds: 30        # golden engine; llm_deploy.sh passes deploy.llm.ask_timeout_seconds
+    ask_timeout_seconds: 240       # max wait; the golden engine answers in ~1 s, the LLM on CPU can take minutes cold
   keep_images: 10                  # older serving images are deleted (cost control)
   budget_usd: 50                   # monthly budget alert for the project: email at 50 / 90 / 100 % and forecast 100 %
   record_file: reports/deploy/deployment.json

@@ -242,7 +242,7 @@ export API_REVISION
 export ID_TOKEN="${ID_TOKEN:-$(gcloud auth print-identity-token)}"
 if gcloud run deploy "$API_SERVICE" --image "$API_IMAGE" --region "$REGION" --project "$PROJECT" --no-traffic \
     --tag llm --revision-suffix "$API_SUFFIX" --timeout "$API_TIMEOUT" --update-env-vars "$LLM_ENV" --quiet \
-    >/dev/null && API_LLM_URL="$(tag_url "$API_SERVICE" llm)" && "$PY" -m nsh_pipeline.deploy.smoke --params "$PARAMS" \
+    >/dev/null && API_LLM_URL="$(tag_url "$API_SERVICE" llm)" && "$PY" -m nsh_pipeline.deploy.smoke --params "$PARAMS" --expect-engine nl2sql \
     --url "$API_LLM_URL" --expect-version "$DENIAL_VERSION" --ask-timeout "$LLM_ASK_TIMEOUT_SECONDS" \
     --out "$REPORT_DIR/llm_api_smoke.json" >/dev/null; then
   API_STATUS="candidate_passed"
@@ -257,7 +257,7 @@ echo "  /ask on $API_REVISION: $API_STATUS (${ASK_LATENCY_MS:-?} ms); live API s
 if [[ "$SWITCH_API" == 1 && "$API_STATUS" == candidate_passed ]]; then
   gcloud run services update-traffic "$API_SERVICE" --region "$REGION" --project "$PROJECT" \
       --to-revisions "${API_REVISION}=100" --quiet >/dev/null
-  if "$PY" -m nsh_pipeline.deploy.smoke --params "$PARAMS" --url "$API_URL" --expect-version "$DENIAL_VERSION" \
+  if "$PY" -m nsh_pipeline.deploy.smoke --params "$PARAMS" --expect-engine nl2sql --url "$API_URL" --expect-version "$DENIAL_VERSION" \
       --ask-timeout "$LLM_ASK_TIMEOUT_SECONDS" --out "$REPORT_DIR/llm_api_smoke_live.json" >/dev/null; then
     API_STATUS="switched"
     gcloud run jobs update "$JOB_NAME" --region "$REGION" --project "$PROJECT" --update-env-vars "$LLM_ENV" \

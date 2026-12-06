@@ -201,7 +201,7 @@ concurrency 2, timeout 300 s).
 | 4 candidate | new revision with **no traffic**, tag `candidate`, private, custom audience `arp-llm` |
 | 5 smoke | `/api/tags` lists `nsh-sql`, and `/api/chat` answers a JSON prompt within 180 s (cold start included) |
 | 6 traffic | 100 % → smoke again → **automatic rollback** to the previous revision if it fails |
-| 7 API | an `arp-api` revision on the live image with `API_ENGINE=nl2sql`, `LLM_BASE_URL` = `arp-llm`, `LLM_AUTH=google`, **no traffic**, tag `llm`; smoke `/health`, `/predict`, `/ask` (240 s); with `SWITCH_API=1` it gets 100 % (rolled back if the live check fails) |
+| 7 API | an `arp-api` revision on the live image with `API_ENGINE=nl2sql`, `LLM_BASE_URL` = `arp-llm`, `LLM_AUTH=google`, **no traffic**, tag `llm`; smoke `/health`, `/predict`, `/ask` (240 s), and `/health` + `/ask` must name engine `nl2sql` (`--expect-engine`); with `SWITCH_API=1` it gets 100 % (rolled back if the live check fails). The live image must be from this PR or later: an older one ignores `API_ENGINE` |
 | 8 record | `reports/deploy/llm_deployment.json` + Cloud Logging `arp-deployments` (service `arp-llm`; ERROR on failed / rolled back) |
 
 ```bash
@@ -301,6 +301,7 @@ create ... --billing-project=nsh-capstone-hiral`).
 | `/ask` smoke test + re-scored `swipe_risk` | [run 47617205937](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47617205937) (PR #60): stage confirmed the warehouse was scored by `v20261204-182504-fa01231`; `/health`, `/predict` and `/ask` passed on the candidate and the live URL |
 | Saved report, schedule and feedback in Firestore | through the live API: `/ask` (10 rows) → `POST /reports` → `/reports/{id}/schedule` (weekly) → `POST /feedback`; both documents read back from Firestore |
 | Scheduled reports job | `gcloud run jobs execute arp-reports --wait`: execution `arp-reports-gkntw` succeeded (read Firestore, nothing due) |
+| First LLM deploy from a branch | [run 47691049479](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47691049479) (PR #64, label `llm-deploy-test`): base `qwen2.5-coder:1.5b` on `arp-llm` (CPU), candidate → smoke (4.6 s) → 100 % → smoke, `deployed`. Its API check passed on the *golden* engine because the live API image predates `API_ENGINE`; the smoke test now requires engine `nl2sql` |
 | Automatic rollback by GitHub (final phase) | [run 47680931085](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47680931085): `DEMO_FAIL=live`, the run is red on purpose; traffic returned to the previous revision, ALERT and RESOLVED emails for "deployment failed or rolled back" |
 | Nightly eval (LLM CI) | [run 47682870460](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47682870460): lint, tests, eval gate (validation + adversarial) green |
 | Monitor and retrain, drifted month | [run 47687131683](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47687131683): 2025-05 `data_shift`; denial model retrained, production kept (0.2664 vs 0.2667); LLM retrain deferred + email (no GPU) |
