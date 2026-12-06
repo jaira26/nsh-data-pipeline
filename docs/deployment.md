@@ -2,7 +2,7 @@
 
 Owner: Hiral Hitesh Rana · Deployment guidelines §2, §3.1–3.3, §6.1–6.2, §6.4 · final task assigner §5 (person 5)
 Settings: `params.yaml → deploy` · Code: `deploy/setup.sh`, `deploy/deploy.sh`, `src/nsh_pipeline/deploy/`,
-`Dockerfile.serve`, `.github/workflows/deploy.yml` · Decisions: rows 156–171 in [decisions.md](decisions.md)
+`Dockerfile.serve`, `.github/workflows/deploy.yml` · Decisions: rows 156–173 in [decisions.md](decisions.md)
 
 The Ask API (`arp-api`: `/predict`, `/health`, `/metrics`, `/ask`, …) runs on Cloud Run with the registry's
 production denial model inside the image. A promoted model or a serving-code change on `main` goes live with no
@@ -160,6 +160,30 @@ gcloud run jobs execute arp-reports --region us-east1 --wait          # run the 
 gcloud run jobs executions list --job arp-reports --region us-east1  # past runs
 gcloud scheduler jobs describe arp-reports --location us-east1       # schedule and last attempt
 ```
+
+## LLM CI and the nightly eval: `.github/workflows/llm-ci.yml`
+
+On every pull request that touches the text-to-SQL stack (`nl2sql`, `guard`, `evals`, `semantic`, `finetune`, `api`,
+`semantic_layer/`, `evals/`), on `main`, and every night at 05:00 UTC: ruff and the stack's tests, then the warehouse
+and golden questions are built from the released dataset and the offline eval gate runs on the validation split and
+the adversarial prompts (`params.yaml → evals.gate`: accuracy, refusals, no PHI or tenant leak). A failed gate fails
+the run; `eval.json` of each split is uploaded and summarised. No GPU, no secrets. With Kalpan's engine on a GPU the
+same steps take `--model nl2sql`.
+
+## Monitor and retrain: `.github/workflows/monitor-and-retrain.yml`
+
+Daily at 06:30 UTC and by hand (Actions → Monitor and retrain → Run workflow: period, drift scenario, force).
+
+| Step | What |
+|---|---|
+| 1 data | released dataset → processed → training set, monthly feed, warehouse with production scores, golden questions |
+| 2 monitor | LLM: `monitoring.run`; denial model: `monitoring.denial` against the registry's production model; the decision files decide, not the exit codes (exit 2 = could not run → the workflow fails at the end) |
+| 3 denial retrain | `retraining.run` with its guards (decision, cooldown 7 days, at most 2 a week, 500 labelled rows); the history lives in `gs://nsh-capstone-hiral-vertex/state/retraining/` so the guards work across runs. Outcome `deployed` (promoted) starts the Deploy workflow, which re-scores `swipe_risk`, smoke tests and rolls back by itself |
+| 4 LLM retrain | needs a GPU: submitted to Vertex AI (`finetune.vertex --command retrain`) when the project has GPU quota, otherwise recorded as `deferred` and emailed (decision 164) |
+| 5 record | run summary, decisions + retrain report as an artifact, emails from `retraining.run` and step 4 |
+
+A pull request that changes the workflow runs it read-only: the registry is only read, retraining runs with
+`--dry-run`, nothing is deployed and the history is not saved.
 
 ## Observability
 
