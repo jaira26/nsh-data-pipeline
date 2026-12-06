@@ -10,9 +10,12 @@ Output, copied into the image as is and served with REGISTRY_BACKEND=local:
     build/serve/registry/production.json                    the production record (version, threshold, metrics)
     build/serve/registry/versions/<version>/bundle.tar.gz   that version's bundle
     build/serve/data/warehouse/arp.duckdb                   the read-only warehouse the /ask golden engine reads
+                                                            (its swipe_risk must be scored by this same model)
     build/serve/stage.json                                  what was staged, and the image tag to use
 
-One image = one model version: rolling back a Cloud Run revision also rolls back the model.
+One image = one model version: rolling back a Cloud Run revision also rolls back the model. The warehouse's
+`swipe_risk` scores must come from that version too (`deploy.require_current_scores`): a new denial model is only
+deployed after every swipe has been re-scored with it, so /predict and the risk answers of /ask always agree.
 """
 from __future__ import annotations
 
@@ -33,6 +36,24 @@ STAGE_FILE = "stage.json"
 
 class StageError(RuntimeError):
     pass
+
+
+def warehouse_scores_version(path) -> str | None:
+    """The model version that scored the warehouse's swipe_risk (meta.build_info -> scoring), or None."""
+    import duckdb
+
+    try:
+        con = duckdb.connect(str(path), read_only=True)
+    except duckdb.Error:
+        return None
+    try:
+        rows = dict(con.execute("SELECT key, value FROM meta.build_info").fetchall())
+    except duckdb.Error:
+        return None
+    finally:
+        con.close()
+    scoring = json.loads(rows.get("scoring") or "null") or {}
+    return scoring.get("model_version")
 
 
 def git_sha(env: dict | None = None) -> str:
@@ -71,7 +92,13 @@ def stage(params: dict, out_dir, *, env: dict | None = None, registry=None) -> d
 
     warehouse = Path((params.get("warehouse") or {}).get("path", "data/warehouse/arp.duckdb"))
     engine = (params.get("api") or {}).get("engine", "golden")
+    scored_by = warehouse_scores_version(warehouse) if warehouse.exists() else None
     if warehouse.exists():
+        if scored_by != version and (params.get("deploy") or {}).get("require_current_scores", True):
+            raise StageError(
+                f"swipe_risk in {warehouse} was scored by {scored_by or 'no model'}, not the production model "
+                f"{version}: re-score before deploying (python -m nsh_pipeline.scoring.run, then "
+                "python -m nsh_pipeline.semantic.warehouse)")
         (out / warehouse).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(warehouse, out / warehouse)
     elif engine == "golden":
@@ -88,6 +115,7 @@ def stage(params: dict, out_dir, *, env: dict | None = None, registry=None) -> d
         "image_tag": image_tag(version, sha),
         "registry_backend": registry.name,
         "warehouse": str(warehouse) if warehouse.exists() else None,
+        "swipe_risk_model_version": scored_by,
         "staged_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
     (out / STAGE_FILE).write_text(json.dumps(staged, indent=2, default=str) + "\n", encoding="utf-8")
