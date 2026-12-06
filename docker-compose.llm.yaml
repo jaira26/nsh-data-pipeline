@@ -1,0 +1,71 @@
+# The Ask API with a real LLM on one machine (final phase, Hiral): Ollama serving the fine-tuned SQL model, and the
+# serving image with `api.engine: nl2sql` pointed at it. The same pair runs on Cloud Run once a GPU is approved
+# (docs/deployment.md, decision 164). No GPU needed for the 1.5B model; a 7B model wants one (or patience).
+#
+#   python -m nsh_pipeline.deploy.stage --out build/serve            # once: model + warehouse for the API image
+#   LLM_MODEL_DIR=models/llm/<run> docker compose -f docker-compose.llm.yaml up --build
+#       -> API on http://localhost:8080/docs, Ollama on http://localhost:11434
+#
+# LLM_MODEL_DIR: a folder from `python -m nsh_pipeline.finetune.export` (model.gguf + Modelfile). Without it the
+# base model LLM_BASE_MODEL (default qwen2.5-coder:1.5b) is pulled instead, to try the stack before fine-tuning.
+name: nsh-llm
+
+services:
+  ollama:
+    image: ollama/ollama:0.12.6
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  # One-shot: register the fine-tuned model as "nsh-sql" (or pull the base model), then exit.
+  ollama-model:
+    image: ollama/ollama:0.12.6
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      LLM_BASE_MODEL: ${LLM_BASE_MODEL:-qwen2.5-coder:1.5b}
+    volumes:
+      - ${LLM_MODEL_DIR:-./build/no-model}:/model:ro
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        if [ -f /model/Modelfile ] && [ -f /model/model.gguf ]; then
+          cd /model && ollama create nsh-sql -f Modelfile && echo "registered nsh-sql from $$(ls /model)"
+        else
+          ollama pull "$$LLM_BASE_MODEL" && ollama cp "$$LLM_BASE_MODEL" nsh-sql && echo "no fine-tuned model: nsh-sql = $$LLM_BASE_MODEL"
+        fi
+    restart: "no"
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.serve
+    image: nsh-arp-api:llm
+    depends_on:
+      ollama-model:
+        condition: service_completed_successfully
+    ports:
+      - "8080:8080"
+    environment:
+      LLM_BASE_URL: http://ollama:11434
+      LLM_MODEL: nsh-sql
+    # Same image as Cloud Run; only the engine changes (golden -> nl2sql), in a copy of params.yaml.
+    command:
+      - sh
+      - -c
+      - |
+        python -c "import yaml; p = yaml.safe_load(open('params.yaml')); p['api']['engine'] = 'nl2sql'; yaml.safe_dump(p, open('/tmp/params.llm.yaml', 'w'), sort_keys=False)"
+        exec python -m nsh_pipeline.api.app --params /tmp/params.llm.yaml --host 0.0.0.0 --port 8080
+    restart: unless-stopped
+
+volumes:
+  ollama-models:
