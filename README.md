@@ -888,6 +888,7 @@ The Ask API runs on **Cloud Run** (`arp-api`, us-east1, authenticated) with the 
 | Saved reports & schedules | Firestore (`reports`, `feedback`) on Cloud Run; Cloud Scheduler starts the Cloud Run job `arp-reports` (`reports run-due`) every hour |
 | Re-score before redeploy | the deploy re-scores every swipe (`swipe_risk`) with the production model before building the warehouse; the stage step refuses scores from another model |
 | LLM CI + nightly eval | `.github/workflows/llm-ci.yml`: the text-to-SQL stack's lint + tests and the offline eval gate (validation + adversarial) on PRs, main and every night |
+| Local LLM stack | `docker-compose.llm.yaml`: Ollama with the fine-tuned model (or the base 1.5B) + the serving image with `api.engine: nl2sql` |
 | Monitor and retrain | `.github/workflows/monitor-and-retrain.yml`: daily monitoring of both models, guarded denial-model retraining → automatic redeploy, LLM retrain on Vertex AI when a GPU is available (else deferred + email) |
 | Observability | Cloud Monitoring dashboard **NSH ARP: serving (arp-api)**, log-based metrics from the audit lines, 4 email alerts, each with a runbook in [docs/runbooks.md](docs/runbooks.md) |
 | Deploy | `deploy/deploy.sh`: stage the production model → skip if already live → build and push → new revision with **no traffic** → smoke test `/health` (model version) and `/predict` → 100 % traffic → smoke test again → **automatic rollback** if it fails |

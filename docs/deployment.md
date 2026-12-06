@@ -185,6 +185,17 @@ Daily at 06:30 UTC and by hand (Actions → Monitor and retrain → Run workflow
 A pull request that changes the workflow runs it read-only: the registry is only read, retraining runs with
 `--dry-run`, nothing is deployed and the history is not saved.
 
+## The API with a real LLM on one machine: `docker-compose.llm.yaml`
+
+Ollama serving the fine-tuned SQL model next to the serving image with `api.engine: nl2sql`, the same pair that
+runs on Cloud Run once a GPU is approved. `LLM_MODEL_DIR` is a folder from `finetune.export` (`model.gguf` +
+`Modelfile`); without it the base `qwen2.5-coder:1.5b` is pulled so the stack can be tried before fine-tuning.
+
+```bash
+python -m nsh_pipeline.deploy.stage --out build/serve                          # model + warehouse for the image
+LLM_MODEL_DIR=models/llm/<run> docker compose -f docker-compose.llm.yaml up --build   # API :8080, Ollama :11434
+```
+
 ## Observability
 
 Created by `deploy/setup.sh` step 12 (`deploy/observability.sh`, definitions in `deploy/monitoring/`). What to do
