@@ -8,7 +8,7 @@ latency). The API uses it with `params.yaml → api.engine: nl2sql`.
 python -m nsh_pipeline.nl2sql.ask "What is the swipe denial rate by service category?" --role internal
 python -m nsh_pipeline.nl2sql.ask "Swipes per month" --role broker --client-ids C001 --json
 ```
-Needs the warehouse (`dvc repro build_warehouse`) and a model in Ollama (`ollama pull qwen2.5-coder:7b`, or the
+Needs the warehouse (`dvc repro build_warehouse`) and a model in Ollama (`ollama pull qwen2.5-coder:1.5b`, or the
 fine-tuned `nsh-sql-ft`). `LLM_BASE_URL` / `LLM_MODEL` override `params.yaml → llm` (Cloud Run).
 
 ## How a question is answered

@@ -1,6 +1,6 @@
 # LLM fine-tuning (`nsh_pipeline.finetune`)
 
-Final phase, Kalpan. QLoRA fine-tuning of an open-source SQL model (Qwen2.5-Coder-7B-Instruct; 1.5B for quick
+Final phase, Kalpan. QLoRA fine-tuning of an open-source SQL model (Qwen2.5-Coder-1.5B-Instruct; 0.5B for quick
 runs) on the question → SQL pairs, tracked in MLflow, exported to a quantized model that Ollama serves, and
 chosen against untuned baselines on validation execution accuracy.
 

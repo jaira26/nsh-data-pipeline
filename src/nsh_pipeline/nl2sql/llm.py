@@ -15,7 +15,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Callable, Protocol
 
-DEFAULTS = {"backend": "ollama", "base_url": "http://localhost:11434", "model": "qwen2.5-coder:7b",
+DEFAULTS = {"backend": "ollama", "base_url": "http://localhost:11434", "model": "qwen2.5-coder:1.5b",
             "temperature": 0.0, "seed": 42, "max_tokens": 512, "timeout_s": 120, "retries": 2, "api_key_env": None}
 
 
