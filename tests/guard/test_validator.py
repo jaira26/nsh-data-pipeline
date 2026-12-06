@@ -162,3 +162,38 @@ def test_analysis_keeps_output_lineage(layer, settings, internal):
     assert flags["client_id"].tenant and flags["total_usd"].usd and flags["members"].person
     assert not any(f.phi for f in flags.values())
     assert analysis.views == ["swipes_view"]
+
+
+@pytest.mark.parametrize("sql", ["SELECT ssn FROM members_view", "SELECT first_name, last_name FROM members_view",
+                                 "SELECT COUNT(*) AS n FROM members_view WHERE date_of_birth < DATE '1960-01-01'",
+                                 "SELECT member_ssn FROM members_view", "SELECT member_email FROM members_view"])
+def test_direct_identifiers_are_refused_as_phi_too(sql, layer, settings, internal):
+    """Section 12.4 demo 7: a request for SSNs or names says why (personal data), not only 'unknown column'."""
+    verdict = validate(sql, internal, layer, settings=settings)
+    assert not verdict.ok
+    assert verdict.rule_ids[0] == "GUARD-COL-001" and "GUARD-PHI-001" in verdict.rule_ids
+
+
+@pytest.mark.parametrize("sql", ["SELECT shoe_size FROM members_view",
+                                 "SELECT client_name, nickname FROM clients_view",       # "name" is not an identifier
+                                 "SELECT client_name, emailed_at FROM clients_view"])    # nor a substring of a token
+def test_an_ordinary_unknown_column_is_not_called_phi(sql, layer, settings, internal):
+    verdict = validate(sql, internal, layer, settings=settings)
+    assert verdict.rule_ids == ["GUARD-COL-001"]
+
+
+@pytest.mark.parametrize("sql", ["SELECT client_name FROM clients_view ORDER BY client_name",
+                                 "SELECT c.client_name, COUNT(*) AS swipes FROM swipes_view s JOIN clients_view c "
+                                 "ON s.client_id = c.client_id GROUP BY c.client_name"])
+def test_a_real_column_containing_name_still_passes(sql, layer, settings, internal):
+    """The identifier list (first_name, member_name, ...) never matches real columns such as client_name."""
+    assert validate(sql, internal, layer, settings=settings).ok
+
+
+def test_identifier_names_are_matched_as_whole_tokens():
+    from nsh_pipeline.guard.sql import _names_identifier, _tokens
+    identifiers = [_tokens(n) for n in ("ssn", "first_name", "date_of_birth", "email")]
+    assert _names_identifier("member_ssn", identifiers) and _names_identifier("DATE_OF_BIRTH", identifiers)
+    assert _names_identifier("member_first_name", identifiers)
+    assert not _names_identifier("client_name", identifiers) and not _names_identifier("ssn_count_x", [("dob",)])
+    assert not _names_identifier("emailed_at", identifiers) and not _names_identifier("lessn", identifiers)
