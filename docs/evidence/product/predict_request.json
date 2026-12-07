@@ -1,0 +1,8 @@
+{"instances": [
+  {"amount_usd": 182.40, "plan_deductible": 1500, "tenure_days": 420, "prior_denials_90d": 0, "service_month": 5,
+   "service_category": "Medical", "coverage_tier": "EE", "carrier": "Aetna", "age_band": "35-44",
+   "group_size_bucket": "50-99", "state": "CA", "is_debit_card": "True"},
+  {"amount_usd": 1240.00, "plan_deductible": 3000, "tenure_days": 35, "prior_denials_90d": 3, "service_month": 6,
+   "service_category": "Drugs & Medicine", "coverage_tier": "EF", "carrier": "Cigna", "age_band": "55-64",
+   "group_size_bucket": "1-9", "state": "TX", "is_debit_card": "False"}
+]}

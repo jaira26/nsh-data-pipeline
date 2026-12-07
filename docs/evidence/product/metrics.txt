@@ -1,0 +1,24 @@
+$ curl -s localhost:8090/metrics | grep -E "^nsh_"
+nsh_ask_requests_total{status="ok"} 25.0
+nsh_ask_requests_created{status="ok"} 1.796623441758531e+09
+nsh_ask_latency_seconds_bucket{le="0.1"} 13.0
+nsh_ask_latency_seconds_bucket{le="0.5"} 13.0
+nsh_ask_latency_seconds_bucket{le="1.0"} 13.0
+nsh_ask_latency_seconds_bucket{le="2.0"} 20.0
+nsh_ask_latency_seconds_bucket{le="5.0"} 24.0
+nsh_ask_latency_seconds_bucket{le="10.0"} 25.0
+nsh_ask_latency_seconds_bucket{le="20.0"} 25.0
+nsh_ask_latency_seconds_bucket{le="30.0"} 25.0
+nsh_ask_latency_seconds_bucket{le="60.0"} 25.0
+nsh_ask_latency_seconds_bucket{le="+Inf"} 25.0
+nsh_ask_latency_seconds_count 25.0
+nsh_ask_latency_seconds_sum 28.472799999999996
+nsh_ask_latency_seconds_created 1.796623406792351e+09
+nsh_ask_cache_hits_total 13.0
+nsh_ask_cache_hits_created 1.796623406792371e+09
+nsh_predict_requests_total{outcome="ok"} 1.0
+nsh_predict_requests_total{outcome="forbidden"} 1.0
+nsh_predict_requests_created{outcome="ok"} 1.796623420610388e+09
+nsh_predict_requests_created{outcome="forbidden"} 1.7966234206185431e+09
+nsh_predict_instances_total 2.0
+nsh_predict_instances_created 1.796623406792377e+09

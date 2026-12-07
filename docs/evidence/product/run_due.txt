@@ -1,0 +1,29 @@
+WARNING nsh_pipeline.api.reports: REPORT EMAIL (SMTP not configured, logged only) to ['analyst@example.com']: NSH report: MLR H1 2025 (evidence)
+MLR H1 2025 (evidence)
+
+Medical loss ratio went from 9.3% in Jan 2025 to 4.6% in Jun 2025; 6 rows.
+
+month | member_months | premium_usd | claims_paid_usd | overall_premium_pmpm | overall_claims_pmpm | medical_loss_ratio
+2025-01-01 | 951 | 650441.45 | 60220.21 | 683.955258 | 63.323039 | 0.092584
+2025-02-01 | 1008 | 686249.03 | 61449.96 | 680.802609 | 60.962262 | 0.089545
+2025-03-01 | 1063 | 722600.0 | 68808.34 | 679.774224 | 64.730329 | 0.095223
+2025-04-01 | 1114 | 755227.27 | 73454.48 | 677.941894 | 65.937594 | 0.097261
+2025-05-01 | 1172 | 793040.25 | 82932.01 | 676.655503 | 70.761101 | 0.104575
+2025-06-01 | 1191 | 805010.83 | 37326.76 | 675.911696 | 31.340688 | 0.046368
+
+Question: Produce the monthly MLR report for the first half of 2025: member months, premium, claims paid, premium PMPM, claims PMPM and medical loss ratio for each month.
+SQL: SELECT month, SUM(members) AS member_months, SUM(premium_usd) AS premium_usd, SUM(claims_paid_usd) AS claims_paid_usd, SUM(premium_usd) / NULLIF(SUM(members), 0) AS overall_premium_pmpm, SUM(claims_paid_usd) / NULLIF(SUM(members), 0) AS overall_claims_pmpm, SUM(claims_paid_usd) / NULLIF(SUM(premium_usd), 0) AS medical_loss_ratio FROM pmpm_monthly WHERE month >= CAST('2025-01-01' AS DATE) AND month < CAST('2025-07-01' AS DATE) GROUP BY month ORDER BY month LIMIT 1000
+Data version: data-v2.0
+Every number was computed by SQL on the governed warehouse views.
+
+INFO nsh_pipeline.api.reports: Scheduled report 4bd05d8d256d (MLR H1 2025 (evidence)): ok, email not sent
+schedule: {'frequency': 'weekly', 'hour_utc': 7, 'weekday': 0, 'day': 1, 'recipients': ['analyst@example.com'], 'since': '2026-12-07T06:07:26+00:00'} -> first run 2026-12-07T07:00:00+00:00
+[
+  {
+    "report_id": "4bd05d8d256d",
+    "name": "MLR H1 2025 (evidence)",
+    "status": "ok",
+    "sent": false
+  }
+]
+run again at the same time (nothing due): []
