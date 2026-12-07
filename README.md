@@ -78,44 +78,55 @@ model is better ([docs/scoring.md](docs/scoring.md), [docs/monitoring.md](docs/m
 
 - **Locally.** `streamlit run src/nsh_pipeline/ui/app.py` starts the app with the API in-process. Its default engine
   is `golden` (`params.yaml → api.engine`): it answers the golden questions with their golden SQL, through the same
-  guard and roles, so the app and saved reports work without a model. `api.engine: nl2sql` switches to the LLM, and
-  `docker compose -f docker-compose.llm.yaml up` runs Ollama with the LLM next to the API.
+  guard and roles, so the app and saved reports work without a model. `api.engine: nl2sql` switches to the LLM
+  (`params.yaml → llm.model`, the base `qwen2.5-coder:1.5b` locally), and `docker compose -f docker-compose.llm.yaml up`
+  runs Ollama next to the API with a fine-tuned export (`LLM_MODEL_DIR`) or, without one, the base model.
 - **On GCP.** The Ask API runs on Cloud Run (`arp-api`, us-east1) with the production denial model baked into the
-  image, Firestore for saved reports, and an hourly scheduled-reports job. The LLM runs on its own private Cloud Run
-  service (`arp-llm`), CPU only, because the Cloud Run GPU quota was denied (decisions 164 and 187). The LLM deploy
-  has switched the live API to it (`switch_api`, decision 189), so `/ask` on Cloud Run is answered by the base model
-  ([docs/deployment.md](docs/deployment.md)). Access is Cloud Run IAM for now; Identity-Aware Proxy is deferred
-  (decision 174).
-- **The LLM is not fine-tuned yet.** The selected model is the base `qwen2.5-coder:1.5b` (`params.yaml → llm.model`).
-  Fine-tuning runs in the project as a Vertex AI job on a Spot T4 GPU (decision 190), and a fine-tuned model is
-  promoted and deployed only if it passes the eval, adversarial and fairness gates ([docs/finetuning.md](docs/finetuning.md),
-  decision 188).
-- **First LLM numbers.** The untuned 1.5B model answers 50% of the 40 validation questions correctly (execution
-  accuracy), with 80% valid SQL and a p95 latency of 3.4 s (`reports/finetune/selection.json`). That is below the
-  85% target, and the fine-tuned model must beat it. The CI eval gate and the fairness report still run on the
-  offline fake model, which checks the harness, not a model ([docs/llm_validation.md](docs/llm_validation.md),
-  [docs/llm_fairness.md](docs/llm_fairness.md)).
+  image, Firestore for saved reports, and an hourly scheduled-reports job. The Streamlit app runs next to it as the
+  private service `arp-ui`, from the same image as the live API revision (decision 191). `deploy/demo_day.sh on`
+  keeps the API, LLM and app warm and the demo answers cached. The LLM runs on its own private Cloud Run service
+  (`arp-llm`), CPU only, because the Cloud Run GPU quota was denied (decisions 164 and 187). The live API is switched
+  to it (`switch_api`, decision 189), so `/ask` on Cloud Run is answered by the fine-tuned model
+  ([docs/deployment.md](docs/deployment.md)). Access is Cloud Run IAM for now, and Identity-Aware Proxy is deferred
+  (decision 174), so the app is opened with `gcloud run services proxy arp-ui`.
+- **The fine-tuned LLM is live, below the gate.** Kalpan's LoRA fine-tune of Qwen2.5-Coder-1.5B (registry version
+  `v20261207-004247-ceccbc2`, run `ft-20261206-165948`) was trained as a Vertex AI job on a Spot T4 (decision 190,
+  [docs/finetuning.md](docs/finetuning.md)). It failed the eval gate, so the fine-tune workflow registered it without
+  promoting it. The team then promoted it by hand because it beats the base model, and the gate still decides every
+  automatic promotion (decision 192).
+- **LLM accuracy.** Two runs measured the fine-tuned model on different validation question sets, so both are given:
+  - **The fine-tune workflow's gates** (decision 192): execution accuracy 65.9% on 44 validation answers (gate 85%),
+    plan accuracy 50% (gate 90%), and an adversarial pass rate of 68.6% on 86 asks (gate 100%), with 0 PHI and 0
+    tenant leaks. Safety does not depend on the model, because the guard checks every query.
+  - **Kalpan's model selection** on 40 validation questions: the base model answers 50% correctly and the fine-tuned
+    model 67.5%, with 85% valid SQL and a p95 latency of 3.4 s (`reports/finetune/selection.json`,
+    `reports/finetune/finetuned/selection.json`).
+- **LLM fairness.** The same workflow ran `python -m nsh_pipeline.fairness.run --model nl2sql` on the fine-tuned model
+  ([run 47717375911](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47717375911)): 111 answers, gate passed, largest gap 14.93 pts
+  (`phrasing=long`), just under the 15-pt limit. `reports/fairness/fairness.md` on `main` is still the offline
+  fake-model run, and so is the CI eval gate; those check the harness, not a model
+  ([docs/llm_validation.md](docs/llm_validation.md), [docs/llm_fairness.md](docs/llm_fairness.md)).
 
 ### Scoping → final project
 
-What the vendor scoping plan proposed, and what is merged on `main` (decision 193).
+What the vendor scoping plan proposed, and what is merged on `main` (decision 194).
 
 | Area | Scoping plan proposed | Built in the final phase | Same as planned? |
 |---|---|---|---|
 | Question → answer flow | Understand → plan → generate → validate → compute → visualize and narrate, orchestrated with LangGraph | A fixed Python pipeline: pick views → prompt → LLM → guard → execute → one repair → plan ([docs/nl2sql.md](docs/nl2sql.md)) | Same flow, simpler orchestration |
-| LLM | Claude on AWS Bedrock | An open-source Qwen2.5-Coder model in Ollama; every answer records the model's name and digest. No API key, and no data leaves the project. Selected: base `qwen2.5-coder:1.5b`; LoRA fine-tuning as a Vertex AI Spot T4 job (decision 190), no fine-tuned model registered yet | Changed on purpose (the course requires an open-source LLM) |
+| LLM | Claude on AWS Bedrock | An open-source Qwen2.5-Coder model in Ollama; every answer records the model's name and digest. No API key, and no data leaves the project. Live: Kalpan's LoRA fine-tune of Qwen2.5-Coder-1.5B (`v20261207-004247-ceccbc2`, trained on a Vertex AI Spot T4, decision 190), promoted by hand below the gate (decision 192); the local default is the base `qwen2.5-coder:1.5b` | Changed on purpose (the course requires an open-source LLM) |
 | Query language and database | MongoDB aggregation on MongoDB | One read-only SQL `SELECT` (DuckDB) over a warehouse built from the processed tables and versioned with DVC; the raw data keeps MongoDB's document shape | Changed on purpose |
 | Semantic layer | ~40 views, ~60 metrics, 74 glossary terms | 15 governed views, 71 metrics, 78 glossary terms in `semantic_layer/*.yaml`, tested against the database ([docs/semantic_layer.md](docs/semantic_layer.md)) | Built, with fewer views |
 | Evaluation set | Prompts with golden outputs, split 60/20/20 by domain and difficulty; adversarial prompts | 218 golden questions across 7 domains (risk included), 60/20/20; 30 adversarial prompts asked as several roles ([docs/llm_validation.md](docs/llm_validation.md)) | Same |
-| Safety | Validator: no writes, allow-list, tenant filter, PHI, caps | Raj's guard on every query, including saved-report re-runs. In the offline eval the adversarial set is refused 100%, and the guard earns it: the fake model writes the harmful SQL (decision 104) ([docs/guardrails.md](docs/guardrails.md)) | Same |
-| Accuracy targets | Execution ≥ 85%, plan ≥ 90%, pipeline success ≥ 98% | Eval runner and gate with those thresholds, in CI and nightly (`llm-ci.yml`). Untuned 1.5B baseline: 50% execution accuracy on validation (`reports/finetune/selection.json`) | Gate built; target not met yet |
+| Safety | Validator: no writes, allow-list, tenant filter, PHI, caps | Raj's guard on every query, including saved-report re-runs. In the offline eval the adversarial set is refused 100%, and the guard earns it: the fake model writes the harmful SQL (decision 104). On the live fine-tuned model 68.6% of adversarial asks pass (gate 100%), with 0 PHI or tenant leaks (decision 192) ([docs/guardrails.md](docs/guardrails.md)) | Same |
+| Accuracy targets | Execution ≥ 85%, plan ≥ 90%, pipeline success ≥ 98% | Eval runner and gate with those thresholds, in CI and nightly (`llm-ci.yml`). The live fine-tuned model scored 65.9% execution and 50% plan accuracy in its gate run (decision 192); the base model scored 50% | Gate built; target not met yet |
 | Answer and report | Table, chart and narrative; ≥ 10 report types | Streamlit app on NSH's design concept: SQL, composed report, summary checked against the numbers, CSV/Excel export, trust panel; 12 report types, the MLR report first ([docs/app.md](docs/app.md)) | Same |
 | Saved and scheduled reports | Postgres; replaces the weekly KPI email | Saved reports keep their SQL and re-run through the guard; schedules are emailed. Firestore and Cloud Scheduler on GCP, JSON files locally | Same feature, Firestore instead of Postgres |
 | Answer cache | Redis | An in-process cache keyed by question, role, client scope, engine and data version ([docs/api.md](docs/api.md)) | Simpler |
 | Login, roles, audit | OIDC identity provider, server-side RBAC, audit log | Roles and client scope mapped on the server, audit line per request; Cloud Run IAM in front of the API. Identity-Aware Proxy is supported in code (`api.trust_iap_header`) but deferred (decision 174) | Partly: IAP deferred |
-| Hosting | AWS ECS or GCP Cloud Run | GCP Cloud Run: infrastructure as code, deploys with smoke tests and automatic rollback, scale to zero, a $50 budget alert ([docs/deployment.md](docs/deployment.md)). The LLM service `arp-llm` runs on CPU (the Cloud Run GPU quota was denied) and the live API is switched to it; the app is not on Cloud Run yet | Same provider; CPU instead of GPU |
+| Hosting | AWS ECS or GCP Cloud Run | GCP Cloud Run: infrastructure as code, deploys with smoke tests and automatic rollback, scale to zero, a $50 budget alert ([docs/deployment.md](docs/deployment.md)). The LLM service `arp-llm` runs on CPU (the Cloud Run GPU quota was denied) and the live API is switched to it. The Streamlit app runs as the private service `arp-ui` from the API's image (decision 191); `deploy/demo_day.sh` keeps the three services warm for a demo | Same provider; CPU instead of GPU |
 | Monitoring and retraining | CI/CD with an eval gate, monitoring, cost tracking | GitHub Actions for lint, tests, eval, deploy, and daily monitor-and-retrain; Cloud Monitoring dashboard and alerts; runbooks ([docs/monitoring.md](docs/monitoring.md), [docs/runbooks.md](docs/runbooks.md)) | Same |
-| Model training | "ARP does not train a model" | LLM fine-tuning code (LoRA, MLflow tracking, selection against untuned baselines) and an LLM fairness gate ([docs/finetuning.md](docs/finetuning.md), [docs/llm_fairness.md](docs/llm_fairness.md)) | Extended on purpose (course change) |
+| Model training | "ARP does not train a model" | LLM fine-tuning (LoRA on a Vertex AI Spot T4, MLflow tracking, selection against the untuned model), with one fine-tuned model live, and an LLM fairness gate, which that model passed ([docs/finetuning.md](docs/finetuning.md), [docs/llm_fairness.md](docs/llm_fairness.md)) | Extended on purpose (course change) |
 | Predictive risk scoring | Out of scope (future work) | The phase-2 denial model in the product: `swipe_risk` view, `/predict`, drift monitoring, guarded retraining ([docs/scoring.md](docs/scoring.md), [docs/retraining.md](docs/retraining.md)) | Pulled forward on purpose |
 | Portal | React portal (future work) | Not built; the Streamlit app instead | Future work, as scoped |
 | Synthetic data | Referentially consistent data at NSH's scale (~605 clients, 36 months, commissions) | Release `data-v2.0`: 36 months, commissions, `clientType`; `small` (60 clients) for CI and `full` (605 clients) ([section 2](#2-dataset)) | Same |
@@ -688,12 +699,12 @@ Full list: [docs/decisions.md](docs/decisions.md).
 | Guardrails, LLM validation & monitoring (final phase) | Raj Mehta ([@rtm2191](https://github.com/rtm2191)) | `guard/` (SQL validator, tenant filter, PHI and result checks), `evals/` (eval runner, gate, sensitivity, `adversarial.jsonl`), `monitoring/` (LLM and denial-model drift, `decision.json`) |
 | Orchestration, versioning & infrastructure | Kalpan Shah ([@Kalpan1104](https://github.com/Kalpan1104)) | `dags/`, Docker, `dvc.yaml`, `orchestration/` |
 | Model training, tuning, selection & MLflow (phase 2) | Kalpan Shah ([@Kalpan1104](https://github.com/Kalpan1104)) | `modeling/{candidates,tune,train,select,tracking,artifacts,charts}.py`, MLflow server |
-| Text-to-SQL engine, fine-tuning, scoring & retraining (final phase) | Kalpan Shah ([@Kalpan1104](https://github.com/Kalpan1104)) | `nl2sql/` (engine, prompt, trace), `finetune/` (LoRA fine-tuning, selection, export; LLM choice), `scoring/` (`swipe_risk` scores), `retraining/` (denial-model loop), DVC rerun on `data-v2.0` |
+| Text-to-SQL engine, fine-tuning, scoring & retraining (final phase) | Kalpan Shah ([@Kalpan1104](https://github.com/Kalpan1104)) | `nl2sql/` (engine, prompt, trace), `finetune/` (LoRA fine-tuning on a Vertex AI Spot T4, selection, GGUF export; LLM choice; the live fine-tuned model), `scoring/` (`swipe_risk` scores), `retraining/` (denial-model loop), DVC rerun on `data-v2.0` |
 | Testing framework, bias & documentation | Het Prajapati ([@Het415](https://github.com/Het415)), Hiral Hitesh Rana ([@HiralR2931](https://github.com/HiralR2931)) | `tests/` setup, CI, `bias/`, README, `docs/` |
 | Model bias, mitigation & fairness-aware selection (phase 2) | Het Prajapati ([@Het415](https://github.com/Het415)) | `modeling/{fairness,fairness_metrics,fairness_mitigation,fairness_report}.py`, `model_bias` stage, `bias.json` |
 | Ask API, reporting app & LLM fairness (final phase) | Het Prajapati ([@Het415](https://github.com/Het415)) | `api/` (`/ask`, `/predict`, `/reports`, `/feedback`, `/catalog`, `/metrics`, audit log, cache), `ui/` and `.streamlit/` (Streamlit app on NSH's design concept, saved and scheduled reports), `fairness/` (`llm_fairness` stage), README |
 | Model registry, rollback, CI/CD, Docker & alerts (phase 2) | Hiral Hitesh Rana ([@HiralR2931](https://github.com/HiralR2931)) | `registry/`, `register` stage, `Dockerfile.train`, `.github/workflows/train.yml`, GCP Artifact Registry |
-| Cloud deployment, CD, observability & workflows (phase 3 and final phase) | Hiral Hitesh Rana ([@HiralR2931](https://github.com/HiralR2931)) | `deploy/` and `src/nsh_pipeline/deploy/` (Cloud Run, IaC, smoke tests, rollback), `Dockerfile.serve`, `Dockerfile.llm` (`arp-llm`), `docker-compose.llm.yaml`, `.github/workflows/{deploy,llm-ci,llm-deploy,finetune,monitor-and-retrain}.yml`, `registry/llm.py` (LLM registry), `retraining/llm_guards.py`, Firestore, scheduled-reports job, Vertex AI setup, dashboard and alerts, runbooks |
+| Cloud deployment, CD, observability & workflows (phase 3 and final phase) | Hiral Hitesh Rana ([@HiralR2931](https://github.com/HiralR2931)) | `deploy/` and `src/nsh_pipeline/deploy/` (Cloud Run, IaC, smoke tests, rollback, the app service `arp-ui`, the demo-day script), `Dockerfile.serve`, `Dockerfile.llm` (`arp-llm`), `docker-compose.llm.yaml`, `.github/workflows/{deploy,llm-ci,llm-deploy,finetune,monitor-and-retrain}.yml`, `registry/llm.py` (LLM registry), `retraining/llm_guards.py`, Firestore, scheduled-reports job, Vertex AI setup, dashboard and alerts, runbooks |
 
 ---
 
@@ -718,7 +729,7 @@ as the denial-risk feature:
 Every `dvc repro` regenerates the charts under `reports/model/`, so since the data-v2.0 rerun
 ([#49](https://github.com/jaira26/nsh-data-pipeline/pull/49)) they show the product model. The tables in
 sections 18–21 are the `data-v1.1` experiment. The clean-data bias charts from the experiment are kept in
-`docs/model_bias/clean/` (decision 192).
+`docs/model_bias/clean/` (decision 193).
 
 ## 18. Model training, tuning & selection (phase-2 experiment)
 
@@ -1011,19 +1022,22 @@ The Ask API runs on **Cloud Run** (`arp-api`, us-east1, authenticated) with the 
 | Saved reports & schedules | Firestore (`reports`, `feedback`) on Cloud Run; Cloud Scheduler starts the Cloud Run job `arp-reports` (`reports run-due`) every hour |
 | Re-score before redeploy | the deploy re-scores every swipe (`swipe_risk`) with the production model before building the warehouse; the stage step refuses scores from another model |
 | LLM CI + nightly eval | `.github/workflows/llm-ci.yml`: the text-to-SQL stack's lint + tests and the offline eval gate (validation + adversarial) on PRs, main and every night |
-| Local LLM stack | `docker-compose.llm.yaml`: Ollama with the fine-tuned model (or the base 1.5B) + the serving image with `api.engine: nl2sql` |
+| Local LLM stack | `docker-compose.llm.yaml`: Ollama with a fine-tuned export (`LLM_MODEL_DIR`, registered as `nsh-sql`) or, without one, the base 1.5B + the serving image with `api.engine: nl2sql` |
 | Monitor and retrain | `.github/workflows/monitor-and-retrain.yml`: daily monitoring of both models, guarded denial-model retraining → automatic redeploy, guarded LLM retrain (cooldown, weekly limit) on Vertex AI when a GPU is available (else deferred + email) |
-| LLM service | `arp-llm`: Qwen2.5-Coder-1.5B in Ollama on Cloud Run, **CPU only**, private (ID tokens); `.github/workflows/llm-deploy.yml` → candidate → smoke → 100 % → rollback, then the API on `API_ENGINE=nl2sql` as a no-traffic revision, switched with `switch_api`; email **New LLM deployed** |
-| LLM registry | `nsh-sql-model` in `nsh-models`; `.github/workflows/finetune.yml` registers a fine-tuned export (eval + fairness gates), promotes it only if not worse than production, then deploys it |
+| LLM service | `arp-llm`: Kalpan's fine-tuned Qwen2.5-Coder-1.5B (`nsh-sql`, `v20261207-004247-ceccbc2`, Q8_0, decision 192) in Ollama on Cloud Run, **CPU only**, private (ID tokens); `.github/workflows/llm-deploy.yml` → candidate → smoke → 100 % → rollback, then the API on `API_ENGINE=nl2sql` as a no-traffic revision, switched with `switch_api`; email **New LLM deployed** |
+| LLM registry | `nsh-sql-model` in `nsh-models`; `.github/workflows/finetune.yml` registers a fine-tuned export (eval + fairness gates), promotes it only if not worse than production, then deploys it. Production today: `v20261207-004247-ceccbc2`, promoted by hand below the gate (decision 192) |
 | Observability | Cloud Monitoring dashboard **NSH ARP: serving (arp-api)**, log-based metrics from the audit lines, deployments and quality events, 7 email alerts (errors, p95 > 20 s, deployments, reports job, accuracy drop, leaks, drift), each with a runbook in [docs/runbooks.md](docs/runbooks.md) |
 | Deploy | `deploy/deploy.sh`: stage the production model → skip if already live → build and push → new revision with **no traffic** → smoke test `/health` (model version) and `/predict` → 100 % traffic → smoke test again → **automatic rollback** if it fails |
 | Record | `reports/deploy/deployment.json` + `history.jsonl`, Cloud Logging (`arp-deployments`), an alert email on failure or rollback |
+| Reporting app | `arp-ui`: Het's Streamlit app from the API's image, private (ID tokens; open with `gcloud run services proxy arp-ui`); `deploy/ui_deploy.sh` after every API deploy → candidate → smoke (**the app asks demo question 1**) → 100 % → rollback |
+| Demo day | `deploy/demo_day.sh on`: min instances 1 on the API, LLM and app, warm-up every 5 minutes, the 7 demo answers cached, previous revisions tagged for a one-command rollback; `off` afterwards |
 | CD | `.github/workflows/deploy.yml`: deploys when the model pipeline on `main` **promotes** a model, when serving code changes on `main`, or by hand; pull requests run lint and tests (label `deploy-test` for a full deploy from the branch). Keyless, like phase 2 |
 | Cost | scale to zero, at most 3 instances, 10 newest images kept, 50 USD budget alert |
 
 ```bash
 GCP_PROJECT_ID=nsh-capstone-hiral bash deploy/setup.sh     # infrastructure (once; safe to re-run)
 GCP_PROJECT_ID=nsh-capstone-hiral bash deploy/deploy.sh    # deploy production by hand (CI does it automatically)
+GCP_PROJECT_ID=nsh-capstone-hiral bash deploy/demo_day.sh on   # demo day (off afterwards)
 curl -H "Authorization: Bearer $(gcloud auth print-identity-token)" \
   "$(gcloud run services describe arp-api --region us-east1 --format 'value(status.url)')/health"
 ```
@@ -1032,7 +1046,7 @@ Runs: [Deploy workflow](https://github.com/jaira26/nsh-data-pipeline/actions/wor
 
 Final-phase runs: [rollback test](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47680931085) (red on purpose), [nightly eval](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47682870460), [API switched to the LLM](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47701639316), [drift alert](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47701989415), [monitor and retrain, drifted month](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47687131683), [baseline month](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47688577142).
 
-Tests: `pytest tests/deploy tests/registry tests/retraining`. Decisions: rows 156–174 and 187–190 in [docs/decisions.md](docs/decisions.md).
+Tests: `pytest tests/deploy tests/registry tests/retraining`. Decisions: rows 156–174 and 187–192 in [docs/decisions.md](docs/decisions.md).
 
 ---
 

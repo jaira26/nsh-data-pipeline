@@ -1,4 +1,5 @@
 # Serving image (phase 3): the Ask API with the production denial model baked in. See docs/deployment.md.
+# The reporting app (arp-ui) runs from the same image with another command (deploy/ui_deploy.sh).
 # Build context = repo root. build/serve/ comes from the stage step, so run that first:
 #
 #   python -m nsh_pipeline.deploy.stage --out build/serve
@@ -35,6 +36,8 @@ RUN pip install --no-deps -e .
 COPY params.yaml ./
 COPY evals ./evals
 COPY semantic_layer ./semantic_layer
+# The reporting app's theme: the same image runs the app on arp-ui (deploy/ui_deploy.sh: `streamlit run`).
+COPY .streamlit ./.streamlit
 
 # 3. The staged production model (+ warehouse): changes with every promotion, so it comes last.
 COPY build/serve/ ./

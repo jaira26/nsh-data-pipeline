@@ -277,6 +277,31 @@ deploy:
     smoke_max_seconds: 180         # a one-line SQL prompt must answer within this, cold start included
     ask_timeout_seconds: 240       # the API's /ask with the nl2sql engine on CPU (smoke test before switching)
     record_file: reports/deploy/llm_deployment.json
+  ui:                              # final phase (Hiral): the reporting app (Het's Streamlit app) on Cloud Run (deploy/ui_deploy.sh)
+    service: arp-ui                # same image as the live arp-api revision, command `streamlit run` (decision 191)
+    runtime_service_account: arp-ui-run   # one role: run.invoker on arp-api (the app calls it with an ID token)
+    audience: arp-ui               # custom audience: one CI token works at the candidate and the live URL
+    api_audience: arp-api          # the app's ID token for the API (arp-api's custom audience)
+    cpu: 1
+    memory: 2Gi
+    min_instances: 0               # demo day: 1 (deploy/demo_day.sh on)
+    max_instances: 2               # cost cap
+    concurrency: 40                # one websocket per open browser tab
+    timeout_seconds: 3600          # a websocket session lasts at most this long, then the browser reconnects
+    smoke_ask_timeout_seconds: 300 # the app asks demo question 1 through the live API (the LLM on CPU, cold)
+    record_file: reports/deploy/ui_deployment.json
+  demo:                            # demo day (deploy/demo_day.sh, docs/runbooks.md): warm services, cached answers
+    warmup_schedule: "*/5 * * * *" # Cloud Scheduler: every 5 minutes, ping the app and re-ask each demo question
+    warmup_service_account: arp-warmup   # one role: run.invoker on arp-api and arp-ui
+    min_instances: 1               # on arp-api, arp-llm and arp-ui while demo mode is on
+    questions:                     # the 7 demo questions (golden questions the 1.5B model answers); #1 = app smoke test
+      - "What was the medical loss ratio by state for the first half of 2025?"
+      - "What is the swipe denial rate for each service category?"
+      - "Produce the monthly MLR report for the first half of 2025: member months, premium, claims paid, premium PMPM, claims PMPM and medical loss ratio for each month."
+      - "What was the swipe denial rate in each month?"
+      - "What is the substantiation rate for each service category?"
+      - "How many open claims are in each aging bucket?"
+      - "What is the SLA breach rate by priority?"
 
 # Final phase (Jairaghavendra): ARP warehouse, golden questions and fine-tuning data. See docs/semantic_layer.md.
 warehouse:
@@ -340,7 +365,7 @@ api:
       question: "What was the swipe denial rate in each month?"
     - name: Substantiation rate by service category
       domain: cards
-      question: "What is the substantiation rate by service category?"
+      question: "What is the substantiation rate for each service category?"
     - name: Open claims by aging bucket
       domain: claims
       question: "How many open claims are in each aging bucket?"
@@ -550,7 +575,9 @@ finetune:
   few_shot: 3                      # = nl2sql.few_shot: training prompt = inference prompt
   max_seq_len: 2048
   lora: {r: 16, alpha: 32, dropout: 0.05}
-  train: {learning_rate: 0.0002, epochs: 2, batch_size: 4, grad_accum: 4}
+  quantize: none                   # plain LoRA on fp16 weights: 1.5B fits a T4; 4-bit QLoRA was ~3x slower there
+  train: {learning_rate: 0.0002, epochs: 1, batch_size: 1, grad_accum: 16, save_steps: 50, eval_steps: 100,
+          eval_examples: 150, max_examples: 1500}   # batch 1 x 16: a T4 runs out of memory at batch 4
   search:                          # tune: each trial overrides these keys
     - {lora.r: 8, lora.alpha: 16, train.learning_rate: 0.0002}
     - {lora.r: 16, lora.alpha: 32, train.learning_rate: 0.0002}
@@ -560,11 +587,13 @@ finetune:
   selection:
     latency_budget_ms: 8000        # p95 per answer on the serving machine
     min_improvement: 0.0           # accuracy a new model must add over production
-  export: {quantization: Q4_K_M, ollama_name: nsh-sql-ft}
-  vertex:                          # project from GCP_PROJECT_ID; one L4 GPU
+  export: {outtype: q8_0, ollama_name: nsh-sql}   # GGUF via llama.cpp (LLAMA_CPP_DIR); see finetune/export.py
+  vertex:                          # project from GCP_PROJECT_ID; one Spot T4 (the L4 request was denied)
     region: us-central1
-    machine_type: g2-standard-8
-    accelerator: NVIDIA_L4
+    machine_type: n1-standard-8
+    accelerator: NVIDIA_TESLA_T4
+    accelerator_count: 1
+    spot: true                     # a stopped Spot machine restarts the job; training resumes from its checkpoint
     staging_bucket: gs://nsh-capstone-hiral-vertex   # created by deploy/setup.sh step 9 (Hiral)
     service_account: nsh-finetune@nsh-capstone-hiral.iam.gserviceaccount.com   # job identity: this bucket + logs only
   mlflow: {experiment: nsh-llm-finetune}
