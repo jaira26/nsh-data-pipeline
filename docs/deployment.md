@@ -210,6 +210,11 @@ GCP_PROJECT_ID=nsh-capstone-hiral MODEL=base bash deploy/llm_deploy.sh          
 GCP_PROJECT_ID=nsh-capstone-hiral MODEL=production SWITCH_API=1 bash deploy/llm_deploy.sh
 ```
 
+**Live now: Kalpan's fine-tuned `v20261207-004247-ceccbc2`** (Q8_0), deployed by name below the gate (decision 192).
+The registry has no production version, so `MODEL=auto` means the base model: redeploy with
+`model=v20261207-004247-ceccbc2` (Actions → LLM deploy), and do not label a pull request `llm-deploy-test` before
+the demo, because that run puts the base model on `arp-llm`.
+
 The workflow runs on `main` when `Dockerfile.llm`, the script or the workflow change, by hand (Actions → LLM deploy:
 model, switch_api, force), from `finetune.yml` after a promotion, and on a pull request labelled `llm-deploy-test`
 (the API is tested but never switched). It emails **New LLM deployed**, **LLM deployment failed** or **LLM
@@ -381,6 +386,9 @@ only its bucket and write logs.
 | Demo questions on the CPU model | all 12 report templates answered `ok` through the live API on `nl2sql` (13–75 s each, cold); the app's own code (AppTest) asked demo question 1 through the live API with an ID token: `ok`, 10 rows |
 | **App deployed** (`arp-ui`) | first try by Deploy [run 47711678490](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47711678490): the API deployed, the app step stopped at the revision name (Cloud Run stores the image by digest; fixed: the commit comes from the API revision's `git-sha` label), recorded `failed`, traffic never moved. Then `deploy/ui_deploy.sh`: candidate → smoke (health, page, the app asks demo question 1: `ok`, 10 rows) → 100 % → smoke → `deployed`, revision `arp-ui-ceccbc2-225155` |
 | App in a browser | through `gcloud run services proxy arp-ui`: role and 60 clients loaded from the API (the app's own ID token works), demo question 2 answered in 35.8 s, 4 rows, every guard check green |
+| **App deployed by GitHub** | Deploy from the #69 merge: API then app, revision `arp-ui-0d3f60b-235951`, `deployed` |
+| **Fine-tuned model live** (decision 192) | [run 47745799256](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47745799256) (LLM deploy, `model=v20261207-004247-ceccbc2`, `switch_api`): image `arp-llm:v20261207-004247-ceccbc2-0d3f60b` (Ollama `nsh-sql`, Q8_0, 1.6 GB) → candidate smoke 5.5 s → 100 % → smoke → API candidate `/ask` on engine `nl2sql` in 48.7 s → API 100 % on `arp-api-llm-v20261207-004247-ceccbc2-0d3f6-040509`, `switched`. The live `arp-llm` lists `nsh-sql` with digest `62eddeb9e86c`, the one built in the run |
+| **Demo-day rehearsal** (`demo_day.sh on`, then `off`) | min instances 1 on `arp-api`, `arp-llm`, `arp-ui`; 8 warm-up jobs; pre-fill on the fine-tuned model: 6 of 7 `ok` (36–47 s each when not cached). Question 5 "… by service category?" got `clarify` ("Which service category?"); reworded to "… for each service category?" in `deploy.demo.questions` and the report template (`ok`, 4 rows, 6 s). Rollback tagged `previous` on all three services; `off` removed min instances and all 8 jobs |
 
 
 ## Next (final phase)
@@ -388,7 +396,8 @@ only its bucket and write logs.
 - **Identity-Aware Proxy** in front of the app once the app is chosen (decision 174): External OAuth consent screen
   and OAuth client in the console, IAP on the app service, then `api.trust_iap_header: true` and smoke tests that
   call through IAP.
-- **Register the fine-tuned 1.5B model** (LLM fine-tune and register, `source=upload`) once its export is in the
-  uploads folder; a promotion starts LLM deploy with `switch_api`.
+- **A fine-tuned model that passes the gate** (85 % execution accuracy, 100 % on the adversarial set). Kalpan's
+  first one (65.9 %) is live by a team decision but not in production (decision 192), so LLM deploy must name its
+  version until then; a promotion starts LLM deploy with `switch_api` and ends that.
 - **The React app** (`app/web/`, Jairaghavendra), if it replaces the Streamlit app: build it in the image and serve
   `app/web/dist` from the API (one service); `deploy/ui_deploy.sh` and the demo-day script stay as they are until then.

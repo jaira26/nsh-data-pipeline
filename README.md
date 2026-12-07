@@ -912,7 +912,7 @@ Runs: [Deploy workflow](https://github.com/jaira26/nsh-data-pipeline/actions/wor
 
 Final-phase runs: [rollback test](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47680931085) (red on purpose), [nightly eval](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47682870460), [API switched to the LLM](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47701639316), [drift alert](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47701989415), [monitor and retrain, drifted month](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47687131683), [baseline month](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47688577142).
 
-Tests: `pytest tests/deploy tests/registry tests/retraining`. Decisions: rows 156–174 and 187–191 in [docs/decisions.md](docs/decisions.md).
+Tests: `pytest tests/deploy tests/registry tests/retraining`. Decisions: rows 156–174 and 187–192 in [docs/decisions.md](docs/decisions.md).
 
 ---
 
