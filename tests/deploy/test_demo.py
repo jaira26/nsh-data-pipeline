@@ -69,9 +69,19 @@ def test_warmup_jobs_ping_the_app_and_ask_each_demo_question():
     assert json.loads(jobs[1]["body"])["question"] == S["questions"][0] and jobs[1]["audience"] == "arp-api"
     cmd = demo.job_command(S, jobs[1])
     assert cmd[cmd.index("--oidc-service-account-email") + 1] == "arp-warmup@p.iam.gserviceaccount.com"
-    assert cmd[cmd.index("--schedule") + 1] == "*/5 * * * *" and "--message-body" in cmd
-    assert "--message-body" not in demo.job_command(S, jobs[0])
+    assert cmd[cmd.index("--schedule") + 1] == "0-59/10 * * * *" and "--message-body" in cmd
+    ui = demo.job_command(S, jobs[0])
+    assert ui[ui.index("--schedule") + 1] == "*/5 * * * *" and "--message-body" not in ui
     assert [j["name"] for j in demo.warmup_jobs(S, "https://api", None)][0] == "arp-warmup-q1"
+
+
+def test_demo_questions_are_re_asked_one_per_minute():
+    # 2026-12-07: all 7 on one schedule re-asked the model at once and arp-llm (4 slots) answered 429 to everyone
+    jobs = [j for j in demo.warmup_jobs(S, "https://api", "https://ui") if j["name"] != "arp-warmup-ui"]
+    minutes = [int(j["schedule"].split("-")[0]) for j in jobs]
+    assert minutes == list(range(7)) and len(set(minutes)) == len(jobs)
+    assert {j["schedule"].split()[0].split("/")[1] for j in jobs} == {"10"}
+    assert demo.question_schedule(12, 10) == "1-59/10 * * * *"      # more questions than minutes: they share
 
 
 def test_previous_revision_comes_from_the_deployment_records():

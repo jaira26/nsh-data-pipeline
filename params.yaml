@@ -288,7 +288,9 @@ deploy:
     smoke_ask_timeout_seconds: 300 # the app asks demo question 1 through the live API (the LLM on CPU, cold)
     record_file: reports/deploy/ui_deployment.json
   demo:                            # demo day (deploy/demo_day.sh, docs/runbooks.md): warm services, cached answers
-    warmup_schedule: "*/5 * * * *" # Cloud Scheduler: every 5 minutes, ping the app and re-ask each demo question
+    warmup_schedule: "*/5 * * * *" # Cloud Scheduler: every 5 minutes, ping the app
+    question_warmup_every_minutes: 10  # re-ask each demo question every 10 minutes, each in its own minute
+                                   # (q1 at :00, q2 at :01, ...): never two re-asks at once (decision 193)
     warmup_service_account: arp-warmup   # one role: run.invoker on arp-api and arp-ui
     min_instances: 1               # on arp-api, arp-llm and arp-ui while demo mode is on
     questions:                     # the 7 demo questions (golden questions the 1.5B model answers); #1 = app smoke test
