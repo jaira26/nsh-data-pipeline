@@ -296,7 +296,7 @@ deploy:
       - "What is the swipe denial rate for each service category?"
       - "Produce the monthly MLR report for the first half of 2025: member months, premium, claims paid, premium PMPM, claims PMPM and medical loss ratio for each month."
       - "What was the swipe denial rate in each month?"
-      - "What is the substantiation rate by service category?"
+      - "What is the substantiation rate for each service category?"
       - "How many open claims are in each aging bucket?"
       - "What is the SLA breach rate by priority?"
 
@@ -362,7 +362,7 @@ api:
       question: "What was the swipe denial rate in each month?"
     - name: Substantiation rate by service category
       domain: cards
-      question: "What is the substantiation rate by service category?"
+      question: "What is the substantiation rate for each service category?"
     - name: Open claims by aging bucket
       domain: claims
       question: "How many open claims are in each aging bucket?"
