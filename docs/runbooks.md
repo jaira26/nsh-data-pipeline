@@ -157,11 +157,15 @@ which step failed; traffic is already back on the previous revision. Re-run Acti
 
 **Demo day** ([deployment.md](deployment.md#demo-day-deploydemo_daysh)). The day before:
 `GCP_PROJECT_ID=nsh-capstone-hiral bash deploy/demo_day.sh on` (min instances 1 on `arp-api`, `arp-llm`, `arp-ui`;
-warm-up every 5 minutes; the 7 demo answers cached; previous revisions tagged). Read its pre-fill lines: every demo
+the app pinged every 5 minutes and each demo question re-asked every 10 minutes in its own minute; the 7 demo
+answers cached; previous revisions tagged). Read its pre-fill lines: every demo
 question must say `ok`, otherwise swap it in `params.yaml -> deploy.demo.questions` and run `on` again. Open the app
 once through `gcloud run services proxy arp-ui --region us-east1` and click two demo questions. During the demo, if
 the live version misbehaves: `bash deploy/demo_day.sh rollback arp-api` (or `arp-llm`, `arp-ui`); if Cloud Run is
-down, plan B is `streamlit run src/nsh_pipeline/ui/app.py` on a laptop (local API, golden engine). After the demo:
+down, plan B is `streamlit run src/nsh_pipeline/ui/app.py` on a laptop (local API, golden engine). If the app says
+"LLM error … 429: Too Many Requests", `arp-llm` is busy (it answers 4 questions at a time): wait a minute and
+press Generate again; if it keeps happening, pause the question warm-ups
+(`for i in 1 2 3 4 5 6 7; do gcloud scheduler jobs pause arp-warmup-q$i --location us-east1; done`, decision 193). After the demo:
 `bash deploy/demo_day.sh off` (one CPU instance left on costs a few dollars a day).
 
 **App deployment failed or rolled back** (`arp-ui`). `reports/deploy/ui_deployment.json` (run artifact) has the
