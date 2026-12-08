@@ -44,7 +44,10 @@ Request:
 ```
 
 `history` (optional, at most 10 turns of `{"role": "user" | "assistant", "content": ...}`) answers a clarifying
-question.
+question or carries a **follow-up** (decision 199). For a follow-up the app sends the first question with every
+follow-up after it as `question` ("What is the medical loss ratio by client type? Follow-up: split it by month") and
+the previous exchange as `history`: the previous question, then the previous SQL in the model's reply format
+(`{"action": "sql", "views": [...], "sql": "..."}`), so the model edits that query.
 
 Response (`status: ok`):
 
@@ -85,7 +88,18 @@ Response (`status: ok`):
             {"name": "Execute", "status": "done", "ms": 35.0}, {"name": "Visualize", "status": "done", "ms": null},
             {"name": "Narrate", "status": "done", "ms": null}],
   "confidence": "high",
-  "confidence_reasons": ["every check passed on the first attempt"]
+  "confidence_reasons": ["every check passed on the first attempt"],
+  "trace": [{"step": "understand", "status": "done", "ms": 0.0,
+             "detail": {"views": ["swipes_view", "claims_view"], "glossary_terms": ["denial rate"], "examples": 3}},
+            {"step": "generate", "status": "done", "ms": 1830.2, "detail": {"attempt": 1, "model": "nsh-sql", "action": "sql"}},
+            {"step": "validate", "status": "pass", "ms": 0.0, "detail": {"source": "nsh_pipeline.guard", "rule_ids": ["GUARD-LIMIT-001"]}},
+            {"step": "execute", "status": "done", "ms": 35.0, "detail": {"rows": 4}}],
+  "plan": {"views": ["swipes_view"], "metrics": ["denial_rate"], "dimensions": ["service_category"], "filters": [],
+           "time_range": null, "order_by": ["service_category asc"], "limit": null},
+  "definitions": {"metrics": [{"name": "denial_rate", "label": "swipe denial rate", "description": "…", "unit": "ratio",
+                               "view": "swipes_view", "sql": "…"}],
+                  "views": [{"name": "swipes_view", "description": "…", "grain": "one row per swipe", "domain": "cards"}],
+                  "terms": [{"term": "denial rate", "definition": "…", "maps_to": "swipes_view.denial_rate"}]}
 }
 ```
 
@@ -101,6 +115,9 @@ the app's pipeline card and "Trust & governance" panel draw it:
 | `notes`, `suppressed_rows` | the guard's warnings and the small-cell rows it hid |
 | `steps` | the seven pipeline steps, each `done`, `stopped` (needs the user: clarify), `failed` or `skipped`, with the engine's latencies |
 | `confidence`, `confidence_reasons` | `high` or `medium` by a fixed rule on the checks (decision 147); null unless `ok` |
+| `trace` | the engine's own step log, in order (Kalpan's `Answer.steps`): `understand` (views offered, glossary terms, few-shot examples), `generate` (attempt, model, action, or the error), `repair` (why), `validate` (`pass` / `block`, rules, reasons), `execute` (rows, notes, error). A step repeats when an attempt is repaired. Empty for engines that do not log steps (golden, fake) (decision 198) |
+| `plan` | what the executed SQL does, read from the SQL (`nl2sql/plan.py`): views, metrics, dimensions, filters, time range, sort, limit. From the engine's intent, else read from the SQL with the semantic layer; null when neither works |
+| `definitions` | the semantic-layer `metrics`, `views` and glossary `terms` behind the answer (the engine's `Answer.definitions`, else looked up from the plan and the question) |
 
 Other statuses (same fields; no rows, chart `none`, no summary):
 
