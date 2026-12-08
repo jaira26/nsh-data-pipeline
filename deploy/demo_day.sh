@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Demo day switch (final phase, Hiral; decision 191). Same as python -m nsh_pipeline.deploy.demo; see its docstring.
 #
-#   GCP_PROJECT_ID=nsh-capstone-hiral bash deploy/demo_day.sh on       # min instances 1, warm-up every 5 min,
+#   GCP_PROJECT_ID=nsh-capstone-hiral bash deploy/demo_day.sh on       # min instances 1, warm-ups (app 5 min,
+#                                                                       # questions 10 min, one per minute),
 #                                                                       # demo answers cached, rollback tagged
 #   bash deploy/demo_day.sh status
 #   bash deploy/demo_day.sh rollback arp-api                           # only if the live version misbehaves
