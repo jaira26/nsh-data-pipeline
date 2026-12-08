@@ -8,9 +8,13 @@
 
 on
   1 min instances 1 on arp-api, arp-llm and arp-ui (service-level `--min`: no new revision, traffic unchanged)
-  2 Cloud Scheduler, every 5 minutes as arp-warmup: GET the app's health (arp-warmup-ui) and POST /ask with each
-    demo question (arp-warmup-q1..q7). An answer the API has cached comes back in milliseconds; when the hour-long
-    cache entry expires the next ping asks the model again, so a presenter never waits for the CPU model.
+  2 Cloud Scheduler as arp-warmup: GET the app's health every 5 minutes (arp-warmup-ui) and POST /ask with each
+    demo question (arp-warmup-q1..q7) every 10 minutes, each question in its own minute (q1 at :00, :10, ...,
+    q2 at :01, :11, ...). An answer the API has cached comes back in milliseconds; when the hour-long cache entry
+    expires the next ping asks the model again, so a presenter never waits for the CPU model. Staggered because
+    the pre-fill caches all 7 answers within minutes, so they expire together: on one shared schedule the 7
+    re-asks hit arp-llm at once (4 slots: 2 instances x concurrency 2) and it answered 429 to everyone, the
+    presenter included (2026-12-07, decision 193).
   3 pre-fill: ask the 7 demo questions now, with your login, and print each answer's status and time; a question
     that does not answer ok should be swapped in params.yaml -> deploy.demo.questions before the demo
   4 rollback ready: tag the previous good revision of each service `previous` (from the deployment records in
@@ -43,26 +47,35 @@ def settings(params: dict, project: str) -> dict:
             "api": d["service"], "ui": d["ui"]["service"], "api_audience": d["ui"]["api_audience"],
             "ui_audience": d["ui"]["audience"], "questions": list(d["demo"]["questions"]),
             "schedule": d["demo"]["warmup_schedule"], "min_instances": int(d["demo"]["min_instances"]),
+            "question_every": int(d["demo"]["question_warmup_every_minutes"]),
             "warmup_sa": f"{d['demo']['warmup_service_account']}@{project}.iam.gserviceaccount.com",
             "ask_timeout": float(d["ui"]["smoke_ask_timeout_seconds"])}
 
 
+def question_schedule(n: int, every: int) -> str:
+    """Demo question n's cron: every `every` minutes, in minute n-1 of each window, so no two re-asks start in the
+    same minute (with more questions than minutes, the extra ones share a minute with the first ones)."""
+    return f"{(n - 1) % every}-59/{every} * * * *"
+
+
 def warmup_jobs(s: dict, api_url: str, ui_url: str | None) -> list[dict]:
-    """The Cloud Scheduler jobs: the app's health, then one /ask per demo question."""
+    """The Cloud Scheduler jobs: the app's health, then one /ask per demo question, each in its own minute."""
     jobs = []
     if ui_url:
         jobs.append({"name": f"{JOB_PREFIX}-ui", "uri": f"{ui_url}/_stcore/health", "method": "GET", "body": None,
-                     "audience": s["ui_audience"], "description": "Demo day: keep the app warm"})
+                     "audience": s["ui_audience"], "schedule": s["schedule"],
+                     "description": "Demo day: keep the app warm"})
     for i, question in enumerate(s["questions"], start=1):
         jobs.append({"name": f"{JOB_PREFIX}-q{i}", "uri": f"{api_url}/ask", "method": "POST",
                      "body": json.dumps({"question": question}), "audience": s["api_audience"],
+                     "schedule": question_schedule(i, s["question_every"]),
                      "description": f"Demo day: keep demo question {i}'s answer cached"})
     return jobs
 
 
 def job_command(s: dict, job: dict) -> list[str]:
     cmd = ["gcloud", "scheduler", "jobs", "create", "http", job["name"], "--location", s["region"],
-           "--project", s["project"], "--schedule", s["schedule"], "--time-zone", "UTC", "--uri", job["uri"],
+           "--project", s["project"], "--schedule", job["schedule"], "--time-zone", "UTC", "--uri", job["uri"],
            "--http-method", job["method"], "--oidc-service-account-email", s["warmup_sa"],
            "--oidc-token-audience", job["audience"], "--attempt-deadline", "300s",
            "--description", job["description"], "--quiet"]
@@ -172,7 +185,8 @@ def demo_on(cloud: Cloud, token: str | None, session=requests, out=print) -> dic
         cloud.set_min(name, str(s["min_instances"]))
     api_url, ui_url = url_of(described[s["api"]]), url_of(described.get(s["ui"]))
     jobs = warmup_jobs(s, api_url, ui_url)
-    out(f"2 warm-up every 5 minutes ({s['schedule']} UTC) as {s['warmup_sa']}: {', '.join(j['name'] for j in jobs)}")
+    out(f"2 warm-up as {s['warmup_sa']}: the app on {s['schedule']} (UTC); each demo question every "
+        f"{s['question_every']} minutes in its own minute: {', '.join(j['name'] for j in jobs)}")
     for job in jobs:
         cloud.replace_job(job)
     out("3 pre-fill: asking the demo questions now (the CPU model can take a minute each)")
