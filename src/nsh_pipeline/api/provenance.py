@@ -190,3 +190,35 @@ def confidence(fields: dict, checks: list[dict], suppressed_rows: int) -> tuple[
     if reasons:
         return "medium", reasons
     return "high", ["every check passed on the first attempt"]
+
+
+PLAN_KEYS = ("views", "metrics", "dimensions", "filters", "time_range", "order_by", "limit")
+
+
+def answer_plan(intent: dict | None, sql: str | None, layer=None) -> dict | None:
+    """The plan of the SQL: the engine's own (Kalpan's intent carries extract_plan's keys) or, for an engine
+    that does not report one (the golden stand-in), read from the SQL with the semantic layer."""
+    intent = intent or {}
+    if "metrics" in intent and "dimensions" in intent:
+        return {key: intent[key] for key in PLAN_KEYS if intent.get(key) is not None}
+    if not sql or layer is None:
+        return None
+    try:
+        from nsh_pipeline.nl2sql.plan import extract_plan
+        return extract_plan(sql, layer)
+    except Exception:  # noqa: BLE001 - no plan is shown rather than a failed answer
+        return None
+
+
+def answer_definitions(definitions: dict | None, plan: dict | None, question: str, layer=None) -> dict:
+    """The semantic-layer metrics, views and glossary terms behind the answer: the engine's, else looked up
+    from the plan and the question (same function as the engine's)."""
+    if definitions and any(definitions.get(key) for key in ("metrics", "views", "terms")):
+        return {key: list(definitions.get(key) or []) for key in ("metrics", "views", "terms")}
+    if layer is None:
+        return {}
+    try:
+        from nsh_pipeline.nl2sql.engine import definitions as lookup
+        return lookup(plan, question, layer)
+    except Exception:  # noqa: BLE001 - no definitions are shown rather than a failed answer
+        return {}

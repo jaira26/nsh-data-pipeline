@@ -3,8 +3,8 @@
 The API only needs `engine.ask(question, user, history=...)` returning an object with the fields of
 Kalpan's `Answer` (task assigner section 4.2): request_id, question, status (ok | clarify | refused |
 failed), clarification, intent, sql_generated, sql_executed, columns, rows, row_count, truncated, model,
-model_digest, prompt_version, guard, attempts, latency_ms, reasons, error. Fields are read by name, so
-`nsh_pipeline.nl2sql.engine` plugs in unchanged (`api.engine: nl2sql`).
+model_digest, prompt_version, guard, attempts, latency_ms, reasons, error, steps, definitions. Fields are read by
+name, so `nsh_pipeline.nl2sql.engine` plugs in unchanged (`api.engine: nl2sql`).
 
 Stand-ins (`api.engine`):
     fake    canned answers, no database: the API tests (offline, like every test in this repo)
@@ -51,6 +51,8 @@ class EngineAnswer:
     tokens: dict | None = None
     reasons: list[str] = field(default_factory=list)
     error: str | None = None
+    steps: list[dict] = field(default_factory=list)      # what the engine did, in order (understand ... execute)
+    definitions: dict = field(default_factory=dict)      # semantic-layer metrics, views and terms it used
 
 
 class Engine(Protocol):
@@ -71,6 +73,8 @@ def answer_fields(answer) -> dict:
     out["truncated"] = bool(out["truncated"])
     out["guard"] = dict(out["guard"]) if isinstance(out["guard"], dict) else None
     out["intent"] = dict(out["intent"]) if isinstance(out["intent"], dict) else None
+    out["steps"] = [dict(step) for step in (out["steps"] or []) if isinstance(step, dict)]
+    out["definitions"] = dict(out["definitions"]) if isinstance(out["definitions"], dict) else {}
     return out
 
 
