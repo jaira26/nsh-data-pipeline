@@ -27,7 +27,7 @@ LOWER_IS_BETTER = ("denial", "denied", "loss_ratio", "mlr", "claims_pmpm", "days
 HIGHER_IS_BETTER = ("approv", "resolved", "collected", "retention")
 NOT_ADDITIVE = ("avg", "mean", "median", "pmpm", "per_", "rate", "ratio", "share", "pct", "percent", "days", "age",
                 "size", "score")
-_NUMBER = re.compile(r"(?<![\w.])(\$?-?\d[\d,]*(?:\.\d+)?%?)")
+_NUMBER = re.compile(r"(?<![\w.])(\$?-?\d(?:[\d,]*\d)?(?:\.\d+)?%?)")  # no trailing comma
 _MONTH_YEAR = re.compile(r"\b(" + "|".join(MONTHS) + r") <b>(\d{4})</b>")
 WORDS = {"usd": "($)", "pmpm": "PMPM", "mlr": "MLR", "sla": "SLA", "pct": "(%)", "id": "ID", "ytd": "YTD"}
 
@@ -119,8 +119,12 @@ def _change(column: str, kind: str, previous, current, period: str) -> tuple[str
     return text, ("flat" if p == 0 else "up" if (diff > 0) == (p > 0) else "down")
 
 
-def compose(answer: dict, rank: str = "value") -> dict:
-    """{kpis, rows, blocks, grid}: HTML for the report body and the names of the widgets used."""
+LAYOUTS = ("auto", "table")  # the display switch: the composed layout, or the table alone (no LLM involved)
+
+
+def compose(answer: dict, rank: str = "value", layout: str = "auto") -> dict:
+    """{kpis, rows, blocks, grid}: HTML for the report body and the names of the widgets used.
+    layout "table" shows the result as the sortable table only."""
     columns, rows = list(answer.get("columns") or []), [list(r) for r in answer.get("rows") or []]
     empty = {"kpis": "", "rows": [], "blocks": [], "grid": ""}
     if answer.get("status") != "ok" or not rows or not columns:
@@ -133,6 +137,8 @@ def compose(answer: dict, rank: str = "value") -> dict:
     times = [c for c in columns if kinds[c] == "time"]
     chart = answer.get("chart") or {}
     out = {**empty, "grid": _grid(columns, rows, kinds, answer)}
+    if layout == "table":
+        return {**out, "blocks": ["grid"]}
     if not nums:
         return out
     if len(rows) == 1:
@@ -143,6 +149,9 @@ def compose(answer: dict, rank: str = "value") -> dict:
             out["grid"] = ""
         return out
     if times:
+        split = _split_column(times[0], cats, col, len(rows))
+        if split:
+            return _split_time_report(out, times[0], split, nums, units, col)
         return _time_report(out, times[0], nums, units, col, chart, rows, columns)
     if cats:
         return _category_report(out, cats[0], nums, units, col, chart, rows, columns, rank)
@@ -253,6 +262,49 @@ def _scatter(a, b, x, col, units, n) -> str:
     return w.scatter(points, title=f"{cap(label(b))} vs {label(a)}",
                      sub="each point is one " + label(x) + (" · dashed = equal values" if same else ""),
                      xlab=label(a), ylab=label(b), ref_line=same, axis_text=lambda v: compact(v, units[a]))
+
+
+def _split_column(t: str, cats: list[str], col: dict, n: int) -> str | None:
+    """The category that splits a trend into lines: a date and a category with 2 to 3 values (one colour each),
+    one row per date and category, e.g. MLR by client type and month."""
+    for x in cats:
+        groups = {str(v) for v in col[x]}
+        pairs = {(str(col[t][i]), str(col[x][i])) for i in range(n)}
+        if 2 <= len(groups) <= len(w.SERIES) and len(pairs) == n:
+            return x
+    return None
+
+
+def _split_time_report(out, t, x, nums, units, col) -> dict:
+    """One line per category over time, with the latest value of each as a tile."""
+    m = next((c for c in nums if units[c] == "rate"), nums[0])
+    n = len(col[t])
+    raw = {str(v): v for v in col[t]}
+    periods = sorted(raw)
+    groups = list(dict.fromkeys(str(v) for v in col[x]))
+    value = {(str(col[t][i]), str(col[x][i])): col[m][i] for i in range(n)}
+    years = {p[:4] for p in periods}
+    labels = [month_label(raw[p], len(years) == 1) for p in periods]
+    full = [fmt(t, raw[p]) for p in periods]
+    series, tiles = [], []
+    for g in groups:
+        vals = [value.get((p, g)) if is_number(value.get((p, g))) else None for p in periods]
+        series.append((g, vals, [fmt(m, v) if v is not None else "—" for v in vals]))
+        known = [(i, v) for i, v in enumerate(vals) if v is not None]
+        if known:
+            i, last = known[-1]
+            if len(known) > 1:
+                delta, cls = _change(m, units[m], known[-2][1], last, full[known[-2][0]])
+            else:
+                delta, cls = full[i], "flat"
+            tiles.append((f"{g} · {label(m)}", fmt(m, last), delta, cls))
+    out["kpis"] = w.kpis(tiles)
+    kind = units[m]
+    chart = w.line(labels, series, title=f"{cap(label(m))} by {label(x)}",
+                   sub=f"one line per {label(x)} · {full[0]} – {full[-1]}", axis_text=lambda v: compact(v, kind))
+    out["rows"].insert(0, w.rowgrid([(1.0, w.chart_box(chart))]))
+    out["blocks"] = ["kpi tiles", f"trend line (by {label(x)})", "grid"]
+    return out
 
 
 def _time_report(out, t, nums, units, col, chart, rows, columns) -> dict:

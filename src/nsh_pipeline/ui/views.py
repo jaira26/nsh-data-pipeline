@@ -31,6 +31,8 @@ from nsh_pipeline.ui import widgets as w
 from nsh_pipeline.ui.client import IAP_HEADER, ApiClient, ApiError, start_local_api, token_from_env
 from nsh_pipeline.ui.compose import compose, narrative, title_of
 from nsh_pipeline.ui.export import to_csv, to_excel
+from nsh_pipeline.ui.followup import can_follow_up, request_for, suggestions
+from nsh_pipeline.ui.story import story_html
 
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 SUGGESTIONS = 5
@@ -118,11 +120,20 @@ def _new_report() -> None:
 
 
 def _queue(question: str, name: str | None = None, history: list[dict] | None = None,
-           report_id: str | None = None) -> None:
-    """Ask (or re-run a saved report) on the next run; the ask view shows the pipeline while it runs."""
-    st.session_state.pending = {"question": question, "name": name, "history": history, "report_id": report_id}
+           report_id: str | None = None, thread: list[str] | None = None, parent: str | None = None) -> None:
+    """Ask (or re-run a saved report) on the next run; the ask view shows the pipeline while it runs.
+    A follow-up also carries its thread (the questions typed so far) and its parent answer's request id."""
+    st.session_state.pending = {"question": question, "name": name, "history": history, "report_id": report_id,
+                                "thread": thread, "parent": parent}
     st.session_state.view = "ask"
     st.session_state.q = question
+
+
+def _queue_followup(answer: dict, key: str | None, text: str | None = None) -> None:
+    """A follow-up on the report on screen (typed, or a suggestion chip): a new, fully checked answer."""
+    followup = (text or st.session_state.get(key or "") or "").strip()
+    if followup and can_follow_up(answer):
+        _queue(**request_for(answer, followup, title_of(answer, answer.get("_name"))))
 
 
 def _reopen(request_id: str) -> None:
@@ -161,6 +172,11 @@ def _toggle_theme() -> None:
 
 def _toggle_rank() -> None:
     st.session_state.rank = "alpha" if st.session_state.get("rank") == "value" else "value"
+
+
+def _toggle_layout() -> None:
+    """The display switch: the composed charts or the table alone. Same data, no new query."""
+    st.session_state.layout = "auto" if st.session_state.get("layout") == "table" else "table"
 
 
 def _switch_user() -> None:
@@ -362,7 +378,7 @@ def ask_view(me: dict, templates: list[dict]) -> dict | None:
                                       "Each answer composes its own layout from the shape of its result — try "
                                       f"“{example}” (trend) or a rate by category (ranked and diverging bars)."))
         return None
-    composed = compose(answer, st.session_state.get("rank", "value"))
+    composed = compose(answer, st.session_state.get("rank", "value"), st.session_state.get("layout", "auto"))
     with st.container(key="card-pipeline"):
         st.html(pipeline_html(answer, me, composed) + theme.INTERACTIONS_JS, unsafe_allow_javascript=True)
     with st.container(key="card-report"):
@@ -390,8 +406,9 @@ def _run_pending() -> None:
         answer = {"request_id": f"error-{int(start * 1000)}", "question": pending["question"], "status": "failed",
                   "error": error.detail, "latency_ms": 0}
     answer.update(_name=pending.get("name"), _report_id=pending.get("report_id"),
-                  _seconds=time.monotonic() - start)
+                  _seconds=time.monotonic() - start, _thread=pending.get("thread"), _parent=pending.get("parent"))
     st.session_state.answer = answer
+    st.session_state.layout = "auto"  # every new answer starts with its composed layout
     _remember(answer)
     slot.empty()
     if answer.get("status") == "ok":
@@ -429,11 +446,44 @@ def pipeline_html(answer: dict, me: dict, composed: dict | None) -> str:
                                        "checked by nsh_pipeline.guard" if guarded else None,
                                        "tenant filter injected" if applied else None]))
     return ('<div class="eyebrow" style="margin-bottom:10px">Agent pipeline · governed &amp; auditable</div>'
-            + theme.steps(steps) + theme.trace(rows, answer.get("sql"), comment, checks))
+            + theme.steps(steps) + story_html(answer, composed)
+            + theme.trace(rows, answer.get("sql"), comment, checks))
+
+
+def thread_row(answer: dict) -> None:
+    """For a follow-up: the questions that led here, and a way back to the previous report."""
+    thread = answer.get("_thread") or []
+    if len(thread) < 2:
+        return
+    with st.container(horizontal=True, key="threadrow", vertical_alignment="center"):
+        st.html(theme.thread(thread), width="content")
+        parent = answer.get("_parent")
+        if parent and any(a.get("request_id") == parent for a in st.session_state.get("recent") or []):
+            st.button("↩ Previous report", key="thread-back", on_click=_reopen, args=(parent,))
+
+
+def followup_box(answer: dict) -> None:
+    """Ask a follow-up that changes this report, typed or from a suggestion that fits the result's shape."""
+    rid = answer["request_id"]
+    key = f"follow-q-{rid}"
+    with st.form(f"follow-{rid}", border=False, enter_to_submit=True):
+        with st.container(horizontal=True, key="followrow"):
+            with st.container(key="followbox"):
+                st.text_input("Follow up", key=key, label_visibility="collapsed",
+                              placeholder="Follow up to change this report — e.g. “only Fully Insured”, "
+                                          "“split it by month”, “top 5 only”")
+            st.form_submit_button("Refine ▸", on_click=_queue_followup, args=(answer, key))
+    chips = suggestions(answer)
+    if chips:
+        with st.container(horizontal=True, key="followchips", vertical_alignment="center"):
+            st.html('<span class="fq">Try</span>', width="content")
+            for i, text in enumerate(chips):
+                st.button(text, key=f"followchip-{i}", on_click=_queue_followup, args=(answer, None, text))
 
 
 def report_card(answer: dict, me: dict, composed: dict) -> None:
     status, rid = answer.get("status"), answer.get("request_id", "x")
+    thread_row(answer)
     if status == "clarify":
         st.html(theme.report_head("One more detail, please", None, False,
                                   theme._e(answer.get("clarification") or "Could you say a little more?")))
@@ -462,11 +512,18 @@ def report_card(answer: dict, me: dict, composed: dict) -> None:
         if any(b in composed["blocks"] for b in ("ranked bar", "split bar")):
             rank = "by value" if st.session_state.get("rank", "value") == "value" else "A–Z"
             st.button(f"Rank **{rank}** ▾", key="chip-rank", on_click=_toggle_rank)
+        if len(answer.get("rows") or []) > 1:
+            shown = "table" if st.session_state.get("layout") == "table" else "charts"
+            st.button(f"View **{shown}** ▾", key="chip-layout", on_click=_toggle_layout,
+                      help="Switch between the composed charts and the table alone (same data, no new query)")
+    if can_follow_up(answer):
+        followup_box(answer)
     if not answer.get("rows"):
         st.html(theme.hazard("<b>No rows.</b> The query ran, but nothing in your client scope matches it."))
         return
     grid = f'<div class="chart" style="margin-top:14px">{composed["grid"]}</div>' if composed["grid"] else ""
-    st.html(composed["kpis"])
+    if composed["kpis"]:  # none in the table view, or for a result without numbers (st.html("") raises)
+        st.html(composed["kpis"])
     if composed["rows"]:
         show_html("".join(composed["rows"]))
     if grid:

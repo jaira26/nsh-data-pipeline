@@ -82,3 +82,13 @@ def test_summary_edge_cases():
     assert gap == "Share went from 10.0% in Jan 2025 to 20.0% in Mar 2025."
     assert summarize([], [], 0, {"type": "none"}) == "The query returned no rows."
     assert summarize(["a", "b", "c"], [[1, 2, 3]], 1, {"type": "table"}) == "1 rows."
+
+
+def test_a_trend_split_by_category_is_summarized_at_the_latest_period():
+    rows = [[t, m, v] for t, values in (("Fully Insured", (0.112, 0.077)), ("Level-Funded", (0.09, 0.040)),
+                                         ("Self-Funded", (0.1, 0.045))) for m, v in zip(("2025-05-01", "2025-06-01"),
+                                                                                         values)]
+    chart, summary = present(["client_type", "month", "medical_loss_ratio"], rows, len(rows))
+    assert chart["type"] == "table"
+    assert summary == ("In Jun 2025, medical loss ratio was highest for Fully Insured (7.7%) and lowest for "
+                       "Level-Funded (4.0%); 6 rows.")

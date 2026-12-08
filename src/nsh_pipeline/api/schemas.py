@@ -51,6 +51,26 @@ class Step(BaseModel):
     ms: float | None = None
 
 
+class TraceStep(BaseModel):
+    """One thing the engine did, in order (Kalpan's Answer.steps): understand, generate, repair, validate, execute.
+    A step can repeat: a repaired answer has generate, validate, repair, generate, validate, execute."""
+    step: str
+    status: str
+    ms: float | None = None
+    detail: dict[str, Any] = Field(default_factory=dict)
+
+
+class Plan(BaseModel):
+    """What the executed SQL does, read from the SQL itself (nl2sql/plan.py), never from the model's words."""
+    views: list[str] = Field(default_factory=list)
+    metrics: list[str] = Field(default_factory=list)
+    dimensions: list[str] = Field(default_factory=list)
+    filters: list[str] = Field(default_factory=list)
+    time_range: dict[str, Any] | None = None
+    order_by: list[str] = Field(default_factory=list)
+    limit: int | None = None
+
+
 class Measure(BaseModel):
     """A computed output column and the SQL expression behind it (semantic-layer label when it is a metric)."""
     column: str
@@ -91,6 +111,11 @@ class AskResponse(BaseModel):
     steps: list[Step] = Field(default_factory=list)
     confidence: Literal["high", "medium", "low"] | None = None   # a fixed rule on the checks (decision 147)
     confidence_reasons: list[str] = Field(default_factory=list)
+    # how the answer got here (the app's "How it got here" panel): the engine's own steps, the plan of the SQL
+    # and the semantic-layer definitions it used. Empty for engines that do not report them.
+    trace: list[TraceStep] = Field(default_factory=list)
+    plan: Plan | None = None
+    definitions: dict[str, list[dict[str, Any]]] = Field(default_factory=dict)
 
 
 class FeedbackRequest(BaseModel):
