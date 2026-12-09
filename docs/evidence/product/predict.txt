@@ -1,0 +1,3 @@
+$ curl -s -X POST localhost:8090/predict -H "Content-Type: application/json" -d @predict_request.json
+{"model_version":"local:logistic_regression","model_name":"logistic_regression","threshold":0.5492021555038373,"predictions":[{"denial_probability":0.391655,"predicted_denied":false},{"denial_probability":0.99107,"predicted_denied":true}]}
+HTTP 200 in 0.031598s

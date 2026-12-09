@@ -40,7 +40,9 @@ from nsh_pipeline.api.denial import load_denial_model
 from nsh_pipeline.api.engine import EngineAnswer, answer_fields, load_engine, normalize_question
 from nsh_pipeline.api.observability import AnswerCache, Metrics, audit_line
 from nsh_pipeline.api.presentation import present
-from nsh_pipeline.api.provenance import checks_from_guard, confidence, pipeline_steps, sql_measures, sql_views
+from nsh_pipeline.api.provenance import (
+    answer_definitions, answer_plan, checks_from_guard, confidence, pipeline_steps, sql_measures, sql_views,
+)
 from nsh_pipeline.api.reports import ReportStore, new_report, next_run, utc_now
 from nsh_pipeline.api.schemas import (
     AskRequest, AskResponse, FeedbackRequest, FeedbackResponse, HealthResponse, PredictRequest, PredictResponse,
@@ -137,6 +139,7 @@ class Context:
         self.governed = {v["name"] for v in catalog.get("views") or []} or None
         self.metrics = {m["name"]: m for m in catalog.get("metrics") or []}
         self.catalog = catalog
+        self.layer = getattr(engine, "layer", None)  # the semantic layer, for the plan of engines without one
 
 
 def build_response(answer, question: str, start: float, settings: dict, context: Context,
@@ -153,6 +156,7 @@ def build_response(answer, question: str, start: float, settings: dict, context:
     truncated = fields["truncated"] or fields["row_count"] > len(rows)
     source_sql = fields["sql_generated"] or fields["sql_executed"]
     level, reasons = confidence({**fields, "truncated": truncated}, checks, suppressed)
+    plan = answer_plan(fields["intent"], source_sql, context.layer)
     return AskResponse(
         request_id=fields["request_id"] or uuid.uuid4().hex, question=question, status=status,
         clarification=fields["clarification"], sql=fields["sql_executed"], columns=fields["columns"], rows=rows,
@@ -163,7 +167,8 @@ def build_response(answer, question: str, start: float, settings: dict, context:
         measures=sql_measures(source_sql, fields["columns"], context.metrics) if status == "ok" else [],
         checks=checks, notes=list(guard.get("notes") or []), suppressed_rows=suppressed,
         attempts=int(fields["attempts"] or 0), steps=pipeline_steps(fields, checks), confidence=level,
-        confidence_reasons=reasons)
+        confidence_reasons=reasons, trace=fields["steps"], plan=plan,
+        definitions=answer_definitions(fields["definitions"], plan, question, context.layer))
 
 
 def run_saved_sql(engine, report: dict, user) -> object:
