@@ -154,9 +154,27 @@ def _table_summary(columns: list[str], rows: list[list], row_count: int, index: 
                     key=lambda p: str(p[0]))
     if len(points) < 2:
         return f"{row_count:,} rows."
+    split = _split_dimension(columns, rows, index, kinds, x)
+    if split:  # one series per category (e.g. MLR by client type and month): the latest period, not one line
+        latest = max(str(row[index[x]]) for row in rows)
+        at = [(row[index[split]], row[index[y]], row[index[x]]) for row in rows
+              if str(row[index[x]]) == latest and is_number(row[index[y]])]
+        if len(at) >= 2:
+            (high, high_y, when), (low, low_y, _) = max(at, key=lambda p: p[1]), min(at, key=lambda p: p[1])
+            return (f"In {fmt(x, when)}, {label(y)} was highest for {high} ({fmt(y, high_y)}) and lowest for {low} "
+                    f"({fmt(y, low_y)}); {row_count:,} rows.")
     (first_x, first_y), (last_x, last_y) = points[0], points[-1]
     return (f"{label(y).capitalize()} went from {fmt(y, first_y)} in {fmt(x, first_x)} to {fmt(y, last_y)} in "
             f"{fmt(x, last_x)}; {row_count:,} rows.")
+
+
+def _split_dimension(columns: list[str], rows: list[list], index: dict, kinds: dict, time: str) -> str | None:
+    """A category that splits a time series into several (one row per period and category), if any."""
+    for column in (c for c in columns if kinds[c] == "category"):
+        pairs = {(str(row[index[time]]), str(row[index[column]])) for row in rows}
+        if len({str(row[index[column]]) for row in rows}) >= 2 and len(pairs) == len(rows):
+            return column
+    return None
 
 
 def _tokens(text: str) -> set[str]:
