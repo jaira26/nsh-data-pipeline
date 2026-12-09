@@ -1,0 +1,12 @@
+{
+    "status": "ok",
+    "engine": "nl2sql",
+    "data_version": "data-v2.0",
+    "data_as_of": "2025-06-15",
+    "denial_model": {
+        "version": "local:logistic_regression",
+        "model_name": "logistic_regression",
+        "threshold": 0.5492021555038373,
+        "source": "dir:/private/tmp/claude-501/s/942591440699/scratchpad/evrun/models/best"
+    }
+}
