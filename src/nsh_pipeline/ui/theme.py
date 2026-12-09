@@ -84,10 +84,27 @@ CONCEPT_CSS = """
 .trace .caret{transition:transform .15s;color:var(--muted)}
 .trace[open] .caret{transform:rotate(90deg)}
 .trace .inner{padding:0 12px 12px}
+.story .tl{margin-top:4px}
+.story .ch{position:relative;display:grid;grid-template-columns:22px 1fr;gap:0 10px;padding-bottom:12px}
+.story .ch:not(:last-child)::before{content:"";position:absolute;left:10px;top:24px;bottom:2px;width:2px;
+  background:var(--grid)}
+.story .dot{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;
+  color:#fff;background:var(--good)}
+.story .ch.fix .dot{background:var(--warning)}.story .ch.stop .dot{background:var(--s1)}
+.story .ch.fail .dot{background:var(--critical)}
+.story .ttl{font-weight:650;font-size:13px;color:var(--ink);line-height:22px}
+.story .ttl .ms{color:var(--muted);font-weight:500;font-size:12px;margin-left:6px}
+.story .sub{font-size:12.5px;color:var(--ink-2);margin-top:1px}
+.story ul{margin:5px 0 0;padding:0;list-style:none}
+.story li{font-size:12.5px;color:var(--ink-2);padding:2px 0;display:flex;gap:7px;line-height:1.5}
+.story li .m{flex:none;width:12px;text-align:center;font-weight:700;color:var(--muted)}
+.story li.ok .m{color:var(--good-ink)}.story li.bad .m{color:var(--critical)}
+.story li.fix .m,.story li.warn .m{color:var(--warn-ink)}
+.story .def{color:var(--muted)}
 .kv{display:grid;grid-template-columns:110px 1fr;gap:6px 12px;font-size:12.5px;margin:8px 0;color:var(--ink)}
 .kv .k{color:var(--muted)}
-.kv code,.src code,.mf code,.fields code{background:var(--surface);border:1px solid var(--border);border-radius:5px;
-  padding:1px 6px;font-size:12px;font-family:MONO;color:var(--ink)}
+.kv code,.src code,.mf code,.fields code,.story code{background:var(--surface);border:1px solid var(--border);
+  border-radius:5px;padding:1px 6px;font-size:12px;font-family:MONO;color:var(--ink)}
 pre.code{margin:8px 0 0;padding:12px;background:var(--surface);border:1px solid var(--border);border-radius:8px;
   overflow:auto;font:12px/1.55 MONO;color:var(--ink-2);white-space:pre}
 pre.code .kw{color:var(--s1);font-weight:600}pre.code .st{color:var(--s3)}pre.code .cm{color:var(--muted)}
@@ -328,7 +345,30 @@ header[data-testid="stHeader"],[data-testid="stSidebar"],[data-testid="stSidebar
   background:var(--surface-2);
   border-radius:8px;padding:6px 10px;font-size:12px;color:var(--ink-2);font-weight:600}
 .st-key-filters .chipf .k{color:var(--muted);font-weight:500}.st-key-filters .chipf b{color:var(--ink)}
-.st-key-chip-rank button{border-radius:8px!important;padding:6px 10px!important}
+.st-key-chip-rank button,.st-key-chip-layout button{border-radius:8px!important;padding:6px 10px!important}
+/* follow-ups */
+.st-key-threadrow{gap:8px!important;margin-bottom:8px;flex-wrap:wrap!important}
+.thread{font-size:12px;color:var(--muted)}.thread .t{color:var(--ink-2)}.thread b{color:var(--ink)}
+.thread .sep{margin:0 5px;color:var(--muted)}
+.st-key-thread-back button{border-radius:8px!important;padding:3px 9px!important;min-height:0!important}
+.st-key-thread-back button p{font-size:12px!important}
+.st-key-followrow{gap:8px!important;align-items:stretch!important;flex-wrap:nowrap!important;margin-top:12px}
+.st-key-followbox{flex:1 1 auto;min-width:0;background:var(--surface-2);border:1px dashed var(--s1);border-radius:10px;
+  padding:4px 10px!important}
+.st-key-followbox [data-baseweb="input"],.st-key-followbox [data-baseweb="base-input"],.st-key-followbox input,
+.st-key-followbox [data-testid="stTextInputRootElement"]{border:none!important;background:transparent!important;
+  box-shadow:none!important;padding:0!important}
+.st-key-followbox input{font-size:13.5px!important;color:var(--ink)!important;min-height:30px}
+.st-key-followrow [data-testid="stFormSubmitButton"] button{background:var(--s1)!important;border:none!important;
+  border-radius:10px!important;padding:0 16px!important;height:100%;min-height:40px}
+.st-key-followrow [data-testid="stFormSubmitButton"] button p{color:#fff!important;font-weight:700!important}
+.st-key-followchips{gap:6px!important;margin-top:8px;flex-wrap:wrap!important}
+.st-key-followchips .fq{font-size:12px;color:var(--muted)}
+.st-key-followchips .stButton button{font-size:12px!important;color:var(--ink-2);border:1px solid var(--border);
+  border-radius:999px;padding:3px 10px!important;background:var(--surface);min-height:0;box-shadow:none;font-weight:400}
+.st-key-followchips .stButton button p{font-size:12px!important}
+.st-key-followchips .stButton button:hover{border-color:var(--s1);color:var(--s1)}
+.st-key-followchips .stButton button:hover p{color:var(--s1)}
 .st-key-fbrow{gap:10px!important;align-items:center!important;margin-top:14px}
 .st-key-fbrow .fbq{font-size:12.5px;color:var(--muted)}
 /* governance actions: the concept's .actions grid */
@@ -581,6 +621,37 @@ def trace(rows: list[tuple[str, str]], sql: str | None, comment: str | None, che
     return (f'<details class="trace" open><summary><span class="caret">▸</span> {summary} '
             f'<span style="color:var(--muted);font-weight:500">{aside}</span></summary><div class="inner">'
             f'<div class="kv">{kv}</div>{code}{check_pills(checks)}</div></details>')
+
+
+def thread(questions: list[str]) -> str:
+    """A follow-up's breadcrumb: the first question, the earlier follow-ups, then this one in bold."""
+    *before, now = questions
+    parts = [f'<span class="t">{_e(q)}</span>' for q in before] + [f"<b>{_e(now)}</b>"]
+    return '<div class="thread"><span>Follow-up of </span>' + '<span class="sep">›</span>'.join(parts) + "</div>"
+
+
+STORY_MARKS = {"ok": "✓", "bad": "✕", "fix": "↻", "warn": "!", "info": "•"}
+
+
+def story(chapters: list[dict], summary: str = "How it got here",
+          aside: str = "(each step it took, from the engine's own log)") -> str:
+    """The expandable "How it got here": a numbered timeline of chapters, each with a title, a line and items.
+    A chapter is {title, tone (ok | fix | stop | fail), ms, sub (HTML), items [(ok | bad | fix | warn | info,
+    HTML)]}; the HTML is escaped by the caller (ui/story.py)."""
+    out = []
+    for i, chapter in enumerate(chapters, 1):
+        ms = chapter.get("ms")
+        took = (f'<span class="ms">{ms / 1000:.1f} s</span>' if ms and ms >= 1000
+                else f'<span class="ms">{ms:,.0f} ms</span>' if ms and ms >= 1 else "")
+        sub = f'<div class="sub">{chapter["sub"]}</div>' if chapter.get("sub") else ""
+        items = "".join(f'<li class="{tone}"><span class="m">{STORY_MARKS.get(tone, "•")}</span><span>{html}</span>'
+                        f"</li>" for tone, html in chapter.get("items") or [])
+        out.append(f'<div class="ch {chapter.get("tone", "ok")}"><span class="dot">{i}</span><div>'
+                   f'<div class="ttl">{_e(chapter["title"])}{took}</div>{sub}'
+                   f'{f"<ul>{items}</ul>" if items else ""}</div></div>')
+    return (f'<details class="trace story" open><summary><span class="caret">▸</span> {summary} '
+            f'<span style="color:var(--muted);font-weight:500">{aside}</span></summary><div class="inner">'
+            f'<div class="tl">{"".join(out)}</div></div></details>')
 
 
 def code(text: str) -> str:

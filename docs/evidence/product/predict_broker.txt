@@ -1,0 +1,2 @@
+{"detail":"Denial-risk scores are not available for your role"}
+HTTP 403

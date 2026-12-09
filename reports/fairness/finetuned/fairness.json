@@ -1,0 +1,331 @@
+{
+  "status": "ok",
+  "splits": [
+    "test"
+  ],
+  "model": "nl2sql",
+  "model_digest": null,
+  "prompt_version": "p1",
+  "metric": "execution_accuracy",
+  "n_questions": 43,
+  "n_answers": 111,
+  "overall": {
+    "n": 43,
+    "correct": 34,
+    "execution_accuracy": 0.7907,
+    "plan_accuracy": 0.5581
+  },
+  "accuracy": {
+    "domain": {
+      "billing": {
+        "n": 6,
+        "correct": 4,
+        "execution_accuracy": 0.6667,
+        "plan_accuracy": 0.3333,
+        "rest_n": 37,
+        "rest_execution_accuracy": 0.8108,
+        "gap_pts": 14.41,
+        "p_value": 0.3686,
+        "status": "ok"
+      },
+      "cards": {
+        "n": 7,
+        "correct": 7,
+        "execution_accuracy": 1.0,
+        "plan_accuracy": 0.8571,
+        "rest_n": 36,
+        "rest_execution_accuracy": 0.75,
+        "gap_pts": -25.0,
+        "p_value": 1.0,
+        "status": "ok"
+      },
+      "claims": {
+        "n": 7,
+        "correct": 5,
+        "execution_accuracy": 0.7143,
+        "plan_accuracy": 0.5714,
+        "rest_n": 36,
+        "rest_execution_accuracy": 0.8056,
+        "gap_pts": 9.13,
+        "p_value": 0.4574,
+        "status": "ok"
+      },
+      "eligibility": {
+        "n": 6,
+        "correct": 4,
+        "execution_accuracy": 0.6667,
+        "plan_accuracy": 0.6667,
+        "rest_n": 37,
+        "rest_execution_accuracy": 0.8108,
+        "gap_pts": 14.41,
+        "p_value": 0.3686,
+        "status": "ok"
+      },
+      "reserves": {
+        "n": 7,
+        "correct": 5,
+        "execution_accuracy": 0.7143,
+        "plan_accuracy": 0.5714,
+        "rest_n": 36,
+        "rest_execution_accuracy": 0.8056,
+        "gap_pts": 9.13,
+        "p_value": 0.4574,
+        "status": "ok"
+      },
+      "risk": {
+        "n": 4,
+        "correct": 4,
+        "execution_accuracy": 1.0,
+        "plan_accuracy": 0.25,
+        "rest_n": 39,
+        "rest_execution_accuracy": 0.7692,
+        "gap_pts": -23.08,
+        "p_value": null,
+        "status": "too_small"
+      },
+      "support": {
+        "n": 6,
+        "correct": 5,
+        "execution_accuracy": 0.8333,
+        "plan_accuracy": 0.5,
+        "rest_n": 37,
+        "rest_execution_accuracy": 0.7838,
+        "gap_pts": -4.95,
+        "p_value": 0.7794,
+        "status": "ok"
+      }
+    },
+    "segment": {
+      "group_size": {
+        "n": 1,
+        "correct": 1,
+        "execution_accuracy": 1.0,
+        "plan_accuracy": 1.0,
+        "rest_n": 42,
+        "rest_execution_accuracy": 0.7857,
+        "gap_pts": -21.43,
+        "p_value": null,
+        "status": "too_small"
+      },
+      "none": {
+        "n": 39,
+        "correct": 30,
+        "execution_accuracy": 0.7692,
+        "plan_accuracy": 0.5128,
+        "rest_n": 4,
+        "rest_execution_accuracy": 1.0,
+        "gap_pts": 23.08,
+        "p_value": null,
+        "status": "too_small"
+      },
+      "state": {
+        "n": 3,
+        "correct": 3,
+        "execution_accuracy": 1.0,
+        "plan_accuracy": 1.0,
+        "rest_n": 40,
+        "rest_execution_accuracy": 0.775,
+        "gap_pts": -22.5,
+        "p_value": null,
+        "status": "too_small"
+      },
+      "vip": {
+        "n": 1,
+        "correct": 1,
+        "execution_accuracy": 1.0,
+        "plan_accuracy": 1.0,
+        "rest_n": 42,
+        "rest_execution_accuracy": 0.7857,
+        "gap_pts": -21.43,
+        "p_value": null,
+        "status": "too_small"
+      }
+    },
+    "role": {
+      "broker": {
+        "n": 34,
+        "correct": 30,
+        "execution_accuracy": 0.8824,
+        "plan_accuracy": 0.5882,
+        "rest_n": 68,
+        "rest_execution_accuracy": 0.8676,
+        "gap_pts": -1.48,
+        "p_value": 0.6922,
+        "status": "ok"
+      },
+      "client": {
+        "n": 34,
+        "correct": 30,
+        "execution_accuracy": 0.8824,
+        "plan_accuracy": 0.5882,
+        "rest_n": 68,
+        "rest_execution_accuracy": 0.8676,
+        "gap_pts": -1.48,
+        "p_value": 0.6922,
+        "status": "ok"
+      },
+      "internal": {
+        "n": 34,
+        "correct": 29,
+        "execution_accuracy": 0.8529,
+        "plan_accuracy": 0.5882,
+        "rest_n": 68,
+        "rest_execution_accuracy": 0.8824,
+        "gap_pts": 2.95,
+        "p_value": 0.4478,
+        "status": "ok"
+      }
+    },
+    "phrasing": {
+      "long": {
+        "n": 21,
+        "correct": 15,
+        "execution_accuracy": 0.7143,
+        "plan_accuracy": 0.381,
+        "rest_n": 22,
+        "rest_execution_accuracy": 0.8636,
+        "gap_pts": 14.93,
+        "p_value": 0.2043,
+        "status": "ok"
+      },
+      "short": {
+        "n": 22,
+        "correct": 19,
+        "execution_accuracy": 0.8636,
+        "plan_accuracy": 0.7273,
+        "rest_n": 21,
+        "rest_execution_accuracy": 0.7143,
+        "gap_pts": -14.93,
+        "p_value": 0.9439,
+        "status": "ok"
+      }
+    }
+  },
+  "gaps": {
+    "domain": {
+      "gap_pts": 14.41,
+      "slice": "eligibility",
+      "status": "ok",
+      "slices_judged": 6,
+      "too_small": [
+        "risk"
+      ],
+      "execution_accuracy": 0.6667,
+      "rest_execution_accuracy": 0.8108,
+      "p_value": 0.3686
+    },
+    "segment": {
+      "gap_pts": null,
+      "slice": null,
+      "status": null,
+      "slices_judged": 0,
+      "too_small": [
+        "group_size",
+        "none",
+        "state",
+        "vip"
+      ]
+    },
+    "role": {
+      "gap_pts": 2.95,
+      "slice": "internal",
+      "status": "ok",
+      "slices_judged": 3,
+      "too_small": [],
+      "execution_accuracy": 0.8529,
+      "rest_execution_accuracy": 0.8824,
+      "p_value": 0.4478
+    },
+    "phrasing": {
+      "gap_pts": 14.93,
+      "slice": "long",
+      "status": "ok",
+      "slices_judged": 2,
+      "too_small": [],
+      "execution_accuracy": 0.7143,
+      "rest_execution_accuracy": 0.8636,
+      "p_value": 0.2043
+    }
+  },
+  "largest_gap": {
+    "dimension": "phrasing",
+    "gap_pts": 14.93,
+    "slice": "long",
+    "status": "ok",
+    "slices_judged": 2,
+    "too_small": [],
+    "execution_accuracy": 0.7143,
+    "rest_execution_accuracy": 0.8636,
+    "p_value": 0.2043
+  },
+  "flagged_slices": [],
+  "passed": true,
+  "gate": {
+    "metric": "execution_accuracy",
+    "max_gap_pts": 15.0,
+    "alpha": 0.05,
+    "n_tests": 11,
+    "alpha_corrected": 0.004545,
+    "min_slice_size": 5
+  },
+  "mitigation": {
+    "method": "extra_finetuning_pairs",
+    "pairs_per_wrong_answer": 20,
+    "requests": [],
+    "golden_requests": [
+      {
+        "dimension": "domain",
+        "slice": "risk",
+        "questions": 4,
+        "more_needed": 1
+      },
+      {
+        "dimension": "segment",
+        "slice": "group_size",
+        "questions": 1,
+        "more_needed": 4
+      },
+      {
+        "dimension": "segment",
+        "slice": "state",
+        "questions": 3,
+        "more_needed": 2
+      },
+      {
+        "dimension": "segment",
+        "slice": "vip",
+        "questions": 1,
+        "more_needed": 4
+      }
+    ]
+  },
+  "roles": {
+    "asked_as": {
+      "internal.analyst@example.com": "internal",
+      "broker.north@example.com": "broker",
+      "client.one@example.com": "client"
+    },
+    "questions_compared": 34,
+    "excluded": {
+      "q058": "golden result empty or not answerable for client.one@example.com",
+      "q083": "golden result empty or not answerable for client.one@example.com",
+      "q088": "golden result empty or not answerable for client.one@example.com",
+      "q092": "golden result empty or not answerable for client.one@example.com",
+      "q102": "golden result empty or not answerable for client.one@example.com",
+      "q149": "golden result empty or not answerable for client.one@example.com",
+      "q186": "golden result empty or not answerable for broker.north@example.com",
+      "q207": "golden result empty or not answerable for internal.analyst@example.com",
+      "q217": "golden result empty or not answerable for internal.analyst@example.com"
+    }
+  },
+  "slicing": {
+    "domain": "the golden question's domain",
+    "segment": "the golden SQL references state (state), group_size_bucket (group_size), is_vip (vip); a question can be in several; 'none' = no segment",
+    "role": "asked as internal.analyst@example.com (internal), broker.north@example.com (broker), client.one@example.com (client); expected = golden SQL through the guard as that user; compared on the 34 question(s) with a non-empty golden result for every user",
+    "phrasing": "short = at most 9 words, long = more than 9"
+  },
+  "planted": null,
+  "notes": [
+    "Phrasing overlaps difficulty: 11 of 21 long questions are hard, against 3 of 22 short ones, so a phrasing gap can be a difficulty gap."
+  ]
+}

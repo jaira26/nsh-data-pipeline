@@ -190,3 +190,69 @@ def test_the_user_switch_is_ignored_behind_iap():
     settings = {**DEFAULTS, "users": USERS, "trust_iap_header": True}
     me = TestClient(create_app(settings, FakeEngine())).get("/whoami", headers=signed_in).json()
     assert me["role"] == "internal" and me["switchable_users"] == []
+
+
+# --- how the answer got here: the engine's trace, the plan of the SQL, the definitions ---------------
+
+class _TracedEngine:
+    """An engine that logs its steps like Kalpan's (one repair) and reports the plan in its intent."""
+    name, data_version, layer = "nl2sql", "d", None
+    STEPS = [{"step": "understand", "status": "done", "ms": 0.0, "detail": {"views": ["swipes_view"], "examples": 2}},
+             {"step": "generate", "status": "done", "ms": 812.4, "detail": {"attempt": 1, "action": "sql"}},
+             {"step": "validate", "status": "block", "ms": 0.0, "detail": {"reasons": ["Unknown column"]}},
+             {"step": "repair", "status": "done", "ms": 0.0, "detail": {"attempt": 2, "reason": "Unknown column"}},
+             {"step": "generate", "status": "done", "ms": 640.0, "detail": {"attempt": 2, "action": "sql"}},
+             {"step": "validate", "status": "pass", "ms": 0.0, "detail": {}},
+             {"step": "execute", "status": "done", "ms": 9.5, "detail": {"rows": 2}}]
+
+    def ask(self, question, user, *, history=None):
+        from nsh_pipeline.api.engine import EngineAnswer
+        plan = {"views": ["swipes_view"], "metrics": ["denial_rate"], "dimensions": ["service_category"],
+                "filters": [], "time_range": None, "order_by": ["denial_rate desc"]}
+        return EngineAnswer(question=question, status="ok", sql_generated=DENIAL_SQL, sql_executed=DENIAL_SQL,
+                            columns=["service_category", "denial_rate"], rows=[["Dental", 0.17], ["Vision", 0.15]],
+                            row_count=2, attempts=2, steps=self.STEPS, intent={"action": "sql", **plan},
+                            definitions={"metrics": [{"name": "denial_rate", "label": "swipe denial rate"}],
+                                         "views": [], "terms": []})
+
+
+def test_answer_fields_read_the_engine_steps_and_definitions():
+    class Bare:
+        status, question = "ok", "q"
+    assert answer_fields(Bare())["steps"] == [] and answer_fields(Bare())["definitions"] == {}
+    traced = _TracedEngine().ask("q", INTERNAL)
+    fields = answer_fields(traced)
+    assert [s["step"] for s in fields["steps"]][:3] == ["understand", "generate", "validate"]
+    assert fields["definitions"]["metrics"][0]["name"] == "denial_rate"
+
+
+def test_ask_response_passes_the_engine_trace_plan_and_definitions_through():
+    settings = {**DEFAULTS, "users": USERS}
+    body = TestClient(create_app(settings, _TracedEngine())).post("/ask", json={"question": "Denials?"}).json()
+    assert [s["step"] for s in body["trace"]] == [s["step"] for s in _TracedEngine.STEPS]
+    assert body["trace"][1]["ms"] == 812.4 and body["trace"][3]["detail"]["reason"] == "Unknown column"
+    assert body["plan"]["dimensions"] == ["service_category"] and body["plan"]["order_by"] == ["denial_rate desc"]
+    assert body["definitions"]["metrics"][0]["label"] == "swipe denial rate"
+
+
+def test_engines_without_a_trace_still_get_the_plan_and_definitions_from_the_sql(guarded_engine):
+    settings = {**DEFAULTS, "users": USERS, "report_templates": []}
+    client = TestClient(create_app(settings, guarded_engine, catalog=build_catalog({}, [], info={})))
+    body = client.post("/ask", json={"question": QUESTION}).json()
+    assert body["trace"] == [] and body["plan"]["views"] == ["swipes_view"]
+    assert body["plan"]["dimensions"] == ["service_category"] and "denial_rate" in body["plan"]["metrics"]
+    assert [m["name"] for m in body["definitions"]["metrics"]] == ["denial_rate"]
+    assert any(t["term"] == "service category" for t in body["definitions"]["terms"])
+    fake = TestClient(create_app(settings, FakeEngine())).post("/ask", json={"question": "Denials?"}).json()
+    assert fake["trace"] == [] and fake["plan"] is None and fake["definitions"] == {}
+
+
+def test_plan_and_definitions_helpers_degrade_without_a_layer_or_parseable_sql():
+    from nsh_pipeline.api.provenance import answer_definitions, answer_plan
+    layer = load_semantic_layer()
+    assert answer_plan({"metrics": ["m"], "dimensions": [], "time_range": None}, None) == {"metrics": ["m"],
+                                                                                          "dimensions": []}
+    assert answer_plan(None, DENIAL_SQL) is None and answer_plan({}, "not sql (", layer) is None
+    assert answer_definitions({}, None, "q") == {}
+    kept = {"metrics": [{"name": "x"}], "views": None, "terms": []}
+    assert answer_definitions(kept, None, "q", layer) == {"metrics": [{"name": "x"}], "views": [], "terms": []}

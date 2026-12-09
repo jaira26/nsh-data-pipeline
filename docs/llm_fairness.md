@@ -92,7 +92,22 @@ to judge appear in `mitigation.golden_requests` with the number of extra golden 
 another question's SQL. The claims slice is flagged (0% against 100%, p = 3e-8), the gate fails, and the request
 asks for 140 extra pairs (7 wrong answers × 20) like `q074`, `q079` and others, over `claims_view`/`claims_aging`.
 
-## Current results (offline fake, data-v2.0 test split)
+## Results on the fine-tuned model (data-v2.0 test split)
+
+From the LLM fine-tune workflow
+([run 47717375911](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47717375911)) on Kalpan's model
+`v20261207-004247-ceccbc2`, kept in [reports/fairness/finetuned/](../reports/fairness/finetuned/fairness.md)
+(decision 195):
+
+- **The gate passes.** 79% execution accuracy and 56% plan accuracy on 43 questions (111 answers).
+- **Closest to the limit:** long questions at 71% against 86% (14.9 pts, p = 0.20), then billing and eligibility
+  at 67% against 81% (14.4 pts each). The next fine-tune should add pairs for these slices first.
+- **No role gap:** broker and client 88%, internal 85%.
+- **Client segments still cannot be judged** (state 3 questions, group size 1, VIP 1).
+
+The live check is in [evidence/product.md](evidence/product.md#fairness-on-the-fine-tuned-model).
+
+## Offline fake run (data-v2.0 test split)
 
 43 questions, 111 answers including the role re-asks. The gate passes, but trivially, because every slice is at
 100%. Two findings still apply to any model:

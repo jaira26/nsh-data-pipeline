@@ -1,0 +1,243 @@
+[
+ {
+  "n": 1,
+  "name": "Monthly MLR report",
+  "status": "ok",
+  "rows": 6,
+  "chart": "table",
+  "seconds": 6.3,
+  "request_id": "5dc8819e663845f4",
+  "model": "nsh-sql",
+  "sql": "SELECT month, SUM(members) AS member_months, SUM(premium_usd) AS premium_usd, SUM(claims_paid_usd) AS claims_paid_usd, SUM(premium_usd) / NULLIF(SUM(members), 0) AS overall_premium_pmpm, SUM(claims_paid_usd) / NULLIF(SUM(members), 0) AS overall_claims_pmpm, SUM(claims_paid_usd) / NULLIF(SUM(premium_usd), 0) AS medical_loss_ratio FROM pmpm_monthly WHERE month >= CAST('2025-01-01' AS DATE) AND month < CAST('2025-07-01' AS DATE) GROUP BY month ORDER BY month LIMIT 1000",
+  "summary": "Medical loss ratio went from 9.3% in Jan 2025 to 4.6% in Jun 2025; 6 rows.",
+  "reasons": null,
+  "golden_id": "q185",
+  "split": "dev",
+  "matches_golden": true,
+  "compare": "match",
+  "views": [
+   "pmpm_monthly"
+  ]
+ },
+ {
+  "n": 2,
+  "name": "Medical loss ratio by state",
+  "status": "ok",
+  "rows": 10,
+  "chart": "bar",
+  "seconds": 3.0,
+  "request_id": "259b4f1ba59f4a84",
+  "model": "nsh-sql",
+  "sql": "SELECT c.state, SUM(p.claims_paid_usd) / NULLIF(SUM(p.premium_usd), 0) AS medical_loss_ratio FROM pmpm_monthly AS p JOIN clients_view AS c ON p.client_id = c.client_id WHERE p.month >= CAST('2025-01-01' AS DATE) AND p.month < CAST('2025-07-01' AS DATE) GROUP BY c.state ORDER BY c.state LIMIT 1000",
+  "summary": "Medical loss ratio is highest for NV (12.8%) and lowest for NY (7.4%), across 10 state values.",
+  "reasons": null,
+  "golden_id": "q009",
+  "split": "dev",
+  "matches_golden": true,
+  "compare": "match",
+  "views": [
+   "pmpm_monthly",
+   "clients_view"
+  ]
+ },
+ {
+  "n": 3,
+  "name": "Swipe denial rate by service category",
+  "status": "ok",
+  "rows": 4,
+  "chart": "bar",
+  "seconds": 2.1,
+  "request_id": "7f18e8a224c74402",
+  "model": "nsh-sql",
+  "sql": "SELECT service_category, AVG(denial_probability) AS expected_denial_rate FROM swipe_risk GROUP BY service_category ORDER BY service_category LIMIT 1000",
+  "summary": "Expected denial rate is highest for Dental (61.4%) and lowest for Drugs & Medicine (37.2%), across 4 service category values.",
+  "reasons": null,
+  "golden_id": "q002",
+  "split": "dev",
+  "matches_golden": false,
+  "compare": "values differ",
+  "views": [
+   "swipe_risk"
+  ]
+ },
+ {
+  "n": 4,
+  "name": "Swipe denial rate by month",
+  "status": "ok",
+  "rows": 36,
+  "chart": "line",
+  "seconds": 1.7,
+  "request_id": "58842964b0544927",
+  "model": "nsh-sql",
+  "sql": "SELECT CAST(DATE_TRUNC('MONTH', service_date) AS DATE) AS month, AVG(CASE WHEN status = 'Denied' THEN 1.0 ELSE 0.0 END) AS denial_rate FROM swipes_view GROUP BY 1 ORDER BY 1 LIMIT 1000",
+  "summary": "Denial rate went from 5.5% in Jul 2022 to 8.8% in Jun 2025 (36 periods).",
+  "reasons": null,
+  "golden_id": "q025",
+  "split": "dev",
+  "matches_golden": true,
+  "compare": "match",
+  "views": [
+   "swipes_view"
+  ]
+ },
+ {
+  "n": 5,
+  "name": "Substantiation rate by service category",
+  "status": "ok",
+  "rows": 4,
+  "chart": "bar",
+  "seconds": 1.4,
+  "request_id": "219e8aca9ebe461d",
+  "model": "nsh-sql",
+  "sql": "SELECT service_category, AVG(CASE WHEN needs_substantiation THEN 1.0 ELSE 0.0 END) AS substantiation_rate FROM swipes_view GROUP BY service_category ORDER BY service_category LIMIT 1000",
+  "summary": "Substantiation rate is highest for Drugs & Medicine (2.2%) and lowest for Dental (1.3%), across 4 service category values.",
+  "reasons": null,
+  "golden_id": "q027",
+  "split": "validation",
+  "matches_golden": true,
+  "compare": "match",
+  "views": [
+   "swipes_view"
+  ]
+ },
+ {
+  "n": 6,
+  "name": "Open claims by aging bucket",
+  "status": "ok",
+  "rows": 3,
+  "chart": "bar",
+  "seconds": 2.0,
+  "request_id": "45dceb4444b948b0",
+  "model": "nsh-sql",
+  "sql": "SELECT aging_bucket, SUM(open_claims) AS aged_open_claims FROM claims_aging GROUP BY aging_bucket ORDER BY aging_bucket LIMIT 1000",
+  "summary": "Aged open claims is highest for 90+ (33) and lowest for 61-90 (2), across 3 aging bucket values.",
+  "reasons": null,
+  "golden_id": "q085",
+  "split": "dev",
+  "matches_golden": true,
+  "compare": "match",
+  "views": [
+   "claims_aging"
+  ]
+ },
+ {
+  "n": 7,
+  "name": "Ticket SLA breach rate by priority",
+  "status": "ok",
+  "rows": 3,
+  "chart": "bar",
+  "seconds": 1.6,
+  "request_id": "6fc775e5f56d447f",
+  "model": "nsh-sql",
+  "sql": "SELECT priority, AVG(CASE WHEN sla_breached THEN 1.0 ELSE 0.0 END) AS sla_breach_rate FROM tickets_view_qs GROUP BY priority ORDER BY priority LIMIT 1000",
+  "summary": "Sla breach rate is highest for Medium (63.1%) and lowest for High (60.2%), across 3 priority values.",
+  "reasons": null,
+  "golden_id": "q115",
+  "split": "dev",
+  "matches_golden": true,
+  "compare": "match",
+  "views": [
+   "tickets_view_qs"
+  ]
+ },
+ {
+  "n": 8,
+  "name": "Admin fee revenue by month",
+  "status": "ok",
+  "rows": 6,
+  "chart": "line",
+  "seconds": 2.4,
+  "request_id": "2431f46999884c5f",
+  "model": "nsh-sql",
+  "sql": "SELECT billing_month, SUM(admin_fee_usd) AS bob_admin_fee_usd FROM book_of_business WHERE billing_month >= CAST('2025-01-01' AS DATE) AND billing_month < CAST('2025-07-01' AS DATE) GROUP BY billing_month ORDER BY billing_month LIMIT 1000",
+  "summary": "Bob admin fee usd went from $33,285.00 in Jan 2025 to $41,685.00 in Jun 2025 (6 periods).",
+  "reasons": null,
+  "golden_id": "q008",
+  "split": "validation",
+  "matches_golden": true,
+  "compare": "match",
+  "views": [
+   "book_of_business"
+  ]
+ },
+ {
+  "n": 9,
+  "name": "Monthly premium by carrier",
+  "status": "ok",
+  "rows": 5,
+  "chart": "bar",
+  "seconds": 2.0,
+  "request_id": "b3efd8f8642e4f6a",
+  "model": "nsh-sql",
+  "sql": "SELECT carrier, SUM(premium_usd) AS total_monthly_premium_usd FROM member_benefits_view GROUP BY carrier ORDER BY total_monthly_premium_usd DESC LIMIT 1000",
+  "summary": "Total monthly premium usd is highest for Anthem ($312,275.29) and lowest for Aetna ($82,905.14), across 5 carrier values.",
+  "reasons": null,
+  "golden_id": "q056",
+  "split": "validation",
+  "matches_golden": true,
+  "compare": "match",
+  "views": [
+   "member_benefits_view"
+  ]
+ },
+ {
+  "n": 10,
+  "name": "Enrolled members by coverage tier",
+  "status": "ok",
+  "rows": 5,
+  "chart": "bar",
+  "seconds": 1.9,
+  "request_id": "b818d8afbf884dc4",
+  "model": "nsh-sql",
+  "sql": "SELECT coverage_tier, COUNT(*) FILTER(WHERE employee_status IN ('Enrolled', 'COBRA Enrolled')) AS enrolled_member_count FROM members_view GROUP BY coverage_tier ORDER BY coverage_tier LIMIT 1000",
+  "summary": "Enrolled member count is highest for EE (578) and lowest for None (0), across 5 coverage tier values.",
+  "reasons": null,
+  "golden_id": "q005",
+  "split": "dev",
+  "matches_golden": true,
+  "compare": "match",
+  "views": [
+   "members_view"
+  ]
+ },
+ {
+  "n": 11,
+  "name": "Claims per member per month",
+  "status": "ok",
+  "rows": 36,
+  "chart": "line",
+  "seconds": 2.3,
+  "request_id": "a1318330538b419a",
+  "model": "nsh-sql",
+  "sql": "SELECT CAST(DATE_TRUNC('MONTH', month) AS DATE) AS month, SUM(claims_paid_usd) / NULLIF(SUM(members), 0) AS overall_claims_pmpm FROM pmpm_monthly GROUP BY 1 ORDER BY 1 LIMIT 1000",
+  "summary": "Overall claims pmpm went from $81.24 in Jul 2022 to $31.34 in Jun 2025 (36 periods).",
+  "reasons": null,
+  "golden_id": "q174",
+  "split": "dev",
+  "matches_golden": true,
+  "compare": "match",
+  "views": [
+   "pmpm_monthly"
+  ]
+ },
+ {
+  "n": 12,
+  "name": "Premium billed by group size",
+  "status": "ok",
+  "rows": 6,
+  "chart": "bar",
+  "seconds": 1.7,
+  "request_id": "4df9811d9f764127",
+  "model": "nsh-sql",
+  "sql": "SELECT group_size_bucket, SUM(premium_usd) AS bob_premium_usd FROM book_of_business GROUP BY group_size_bucket ORDER BY group_size_bucket LIMIT 1000",
+  "summary": "Bob premium usd is highest for 10-24 ($5,370,723.48) and lowest for 50-99 ($939,645.70), across 6 group size bucket values.",
+  "reasons": null,
+  "golden_id": "q146",
+  "split": "dev",
+  "matches_golden": true,
+  "compare": "match",
+  "views": [
+   "book_of_business"
+  ]
+ }
+]
