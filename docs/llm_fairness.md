@@ -6,15 +6,18 @@ request for extra fine-tuning pairs. Code: `src/nsh_pipeline/fairness/`. Setting
 Decisions 175–186.
 
 > **The committed report comes from the offline fake model.** The fake model answers each question with its own
-> golden SQL, so every slice scores 100%. That run checks the stage, not an LLM. No fine-tuned model exists yet
-> (GPU quota denied, decision 164). The stage re-runs unchanged once a model is served: set
-> `llm_fairness.model: nl2sql` (or `evals.model`) and the engine uses `llm.model`.
+> golden SQL, so every slice scores 100%. That run checks the stage, not an LLM. The real result is from the LLM
+> fine-tune workflow, which ran `python -m nsh_pipeline.fairness.run --model nl2sql` on Kalpan's fine-tuned model
+> (`v20261207-004247-ceccbc2`, live since decision 192) in
+> [run 47717375911](https://github.com/jaira26/nsh-data-pipeline/actions/runs/47717375911): 111 answers, gate
+> passed, largest gap 14.93 pts (`phrasing=long`), just under the 15-pt limit. To re-run it, set
+> `llm_fairness.model: nl2sql` (or `evals.model`); the engine uses `llm.model`, which is the base model locally.
 
 ## Commands
 
 ```bash
 dvc repro llm_fairness                                   # = python -m nsh_pipeline.fairness.run --params params.yaml
-python -m nsh_pipeline.fairness.run --model nl2sql       # Kalpan's engine on llm.model (qwen2.5-coder:7b today)
+python -m nsh_pipeline.fairness.run --model nl2sql       # Kalpan's engine on llm.model (qwen2.5-coder:1.5b today)
 python -m nsh_pipeline.fairness.run --results reports/evals/test/results.jsonl   # reuse the eval runner's answers
 python -m nsh_pipeline.fairness.run --plant domain=claims --no-fail --out-dir /tmp/f   # rehearse a weak slice
 ```

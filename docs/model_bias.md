@@ -154,9 +154,9 @@ model can be loaded with `mlflow.sklearn.load_model("runs:/<selected_model_mlflo
 - The original passes on **test** (the Washington gap shrinks to 14 pts in June): choosing on validation catches what
   a single test check would have missed.
 
-![Fairness against performance, clean](../reports/model/bias/fairness_vs_performance.png)
+![Fairness against performance, clean](model_bias/clean/fairness_vs_performance.png)
 
-![Before and after reweighing, clean](../reports/model/bias/mitigation_logistic_regression_reweighed.png)
+![Before and after reweighing, clean](model_bias/clean/mitigation_logistic_regression_reweighed.png)
 
 ### Injected data: the planted California skew is detected and removed
 
